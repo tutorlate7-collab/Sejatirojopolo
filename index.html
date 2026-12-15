@@ -1,0 +1,2217 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sedjati Rojopolo - Sistem Pelayanan Administrasi Online</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <!-- Babel Standalone untuk kompilasi JSX langsung di browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    @page {
+      size: 215mm 330mm; /* Ukuran kertas F4 / Folio */
+      margin: 10mm;
+    }
+
+    @media print {
+      html, body {
+        width: 215mm;
+        height: 330mm;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+      }
+      body * {
+        visibility: hidden;
+      }
+      #printable-letter, #printable-letter * {
+        visibility: visible;
+      }
+      #printable-letter {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 195mm !important;
+        min-height: auto !important;
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 8mm 10mm !important;
+        box-shadow: none !important;
+        border: none !important;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      .signature-block {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // Wrapper Komponen Ikon Lucide agar kompatibel 100% di HTML Standalone / GAS
+    const LucideIcon = ({ name, className = "w-5 h-5" }) => {
+      const ref = React.useRef(null);
+      useEffect(() => {
+        if (ref.current && window.lucide) {
+          const iconKey = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+          ref.current.innerHTML = `<i data-lucide="${iconKey}" class="${className}"></i>`;
+          window.lucide.createIcons({ root: ref.current });
+        }
+      }, [name, className]);
+      return <span ref={ref} className="inline-flex items-center justify-center"></span>;
+    };
+
+    const FileText = (p) => <LucideIcon name="FileText" {...p} />;
+    const User = (p) => <LucideIcon name="User" {...p} />;
+    const Users = (p) => <LucideIcon name="Users" {...p} />;
+    const ShieldCheck = (p) => <LucideIcon name="ShieldCheck" {...p} />;
+    const CheckCircle = (p) => <LucideIcon name="CheckCircle" {...p} />;
+    const XCircle = (p) => <LucideIcon name="XCircle" {...p} />;
+    const AlertCircle = (p) => <LucideIcon name="AlertCircle" {...p} />;
+    const Clock = (p) => <LucideIcon name="Clock" {...p} />;
+    const Printer = (p) => <LucideIcon name="Printer" {...p} />;
+    const Download = (p) => <LucideIcon name="Download" {...p} />;
+    const Plus = (p) => <LucideIcon name="Plus" {...p} />;
+    const Edit = (p) => <LucideIcon name="Edit" {...p} />;
+    const Trash2 = (p) => <LucideIcon name="Trash2" {...p} />;
+    const Search = (p) => <LucideIcon name="Search" {...p} />;
+    const LogOut = (p) => <LucideIcon name="LogOut" {...p} />;
+    const Send = (p) => <LucideIcon name="Send" {...p} />;
+    const Upload = (p) => <LucideIcon name="Upload" {...p} />;
+    const Eye = (p) => <LucideIcon name="Eye" {...p} />;
+    const FileCheck = (p) => <LucideIcon name="FileCheck" {...p} />;
+    const BarChart3 = (p) => <LucideIcon name="BarChart3" {...p} />;
+    const Settings = (p) => <LucideIcon name="Settings" {...p} />;
+    const Phone = (p) => <LucideIcon name="Phone" {...p} />;
+    const Award = (p) => <LucideIcon name="Award" {...p} />;
+    const RefreshCw = (p) => <LucideIcon name="RefreshCw" {...p} />;
+    const ChevronRight = (p) => <LucideIcon name="ChevronRight" {...p} />;
+    const Sparkles = (p) => <LucideIcon name="Sparkles" {...p} />;
+    const X = (p) => <LucideIcon name="X" {...p} />;
+    const FileSpreadsheet = (p) => <LucideIcon name="FileSpreadsheet" {...p} />;
+    const ArrowLeft = (p) => <LucideIcon name="ArrowLeft" {...p} />;
+    const Info = (p) => <LucideIcon name="Info" {...p} />;
+    const UserCheck = (p) => <LucideIcon name="UserCheck" {...p} />;
+    const Briefcase = (p) => <LucideIcon name="Briefcase" {...p} />;
+    const Lock = (p) => <LucideIcon name="Lock" {...p} />;
+    const KeyRound = (p) => <LucideIcon name="KeyRound" {...p} />;
+    const UserPlus = (p) => <LucideIcon name="UserPlus" {...p} />;
+
+    // ============================================================================
+    // DATA AWAL & KONFIGURASI DESA ROJOPOLO
+    // ============================================================================
+    const INITIAL_SERVICES = [
+      { id: 'srv-1', code: '470', name: 'Surat Keterangan Domisili', icon: 'MapPin', desc: 'Keterangan tempat tinggal warga di wilayah Desa Rojopolo.', requirements: ['KTP Asli / Fotokopi', 'Kartu Keluarga (KK)', 'Surat Pengantar RT/RW'], fields: [{ name: 'alamat_domisili', label: 'Alamat Domisili Saat Ini', type: 'text', placeholder: 'Dusun Krajan RT 02 RW 01' }, { name: 'keperluan', label: 'Keperluan Surat', type: 'text', placeholder: 'Melamar Pekerjaan / Administrasi Bank' }] },
+      { id: 'srv-2', code: '503', name: 'Surat Keterangan Usaha (SKU)', icon: 'Briefcase', desc: 'Keterangan kepemilikan usaha mikro/kecil untuk pengajuan KUR atau izin.', requirements: ['KTP Pemohon', 'Kartu Keluarga (KK)', 'Foto Tempat Usaha'], fields: [{ name: 'nama_usaha', label: 'Nama Usaha', type: 'text', placeholder: 'Toko Kelontong Berkah' }, { name: 'jenis_usaha', label: 'Bidang / Jenis Usaha', type: 'text', placeholder: 'Perdagangan Sembako' }, { name: 'alamat_usaha', label: 'Lokasi Usaha', type: 'text', placeholder: 'Dusun Rojopolo Wetan' }] },
+      { id: 'srv-3', code: '401', name: 'Surat Keterangan Tidak Mampu (SKTM)', icon: 'HeartHandshake', desc: 'Keterangan kondisi ekonomi keluarga untuk beasiswa, KIP, atau bantuan kesehatan.', requirements: ['KTP Pemohon', 'Kartu Keluarga (KK)', 'Surat Pengantar RT/RW'], fields: [{ name: 'nama_anak', label: 'Nama Anggota Keluarga / Anak (Jika untuk sekolah)', type: 'text', placeholder: 'Kosongkan jika untuk diri sendiri' }, { name: 'keperluan', label: 'Tujuan Penggunaan SKTM', type: 'text', placeholder: 'Pengajuan Beasiswa KIP Kuliah / KIS' }] },
+      { id: 'srv-4', code: '474.4', name: 'Surat Pengantar KTP', icon: 'CreditCard', desc: 'Pengantar perekaman atau cetak ulang KTP-el ke Kecamatan Jatiroto.', requirements: ['Kartu Keluarga (KK)', 'Surat Kehilangan Polisi (Jika hilang)'], fields: [{ name: 'jenis_permohonan', label: 'Jenis Permohonan KTP', type: 'select', options: ['Baru (Pemula)', 'Perubahan Data', 'Hilang / Rusak'] }] },
+      { id: 'srv-5', code: '474.1', name: 'Surat Pengantar Kartu Keluarga', icon: 'Users', desc: 'Pengantar pembuatan KK baru, penambahan anggota keluarga, atau pisah KK.', requirements: ['KTP Pemohon', 'KK Lama / Buku Nikah'], fields: [{ name: 'alasan_kk', label: 'Alasan Pengajuan KK', type: 'select', options: ['Membentuk Keluarga Baru', 'Penambahan Anggota (Kelahiran)', 'Perubahan Elemen Data', 'Hilang / Rusak'] }] },
+      { id: 'srv-6', code: '474.1', name: 'Surat Keterangan Kelahiran', icon: 'Baby', desc: 'Keterangan kelahiran bayi sebagai syarat penerbitan Akta Kelahiran.', requirements: ['Surat Keterangan Lahir Bidan/RS', 'KTP Orang Tua', 'Kartu Keluarga & Buku Nikah'], fields: [{ name: 'nama_bayi', label: 'Nama Lengkap Bayi', type: 'text', placeholder: 'Muhammad Rayyan' }, { name: 'tgl_lahir_bayi', label: 'Tanggal & Jam Lahir', type: 'text', placeholder: '12 Desember 2026, Pukul 08.30 WIB' }, { name: 'tempat_lahir_bayi', label: 'Tempat Lahir', type: 'text', placeholder: 'Puskesmas Jatiroto / Lumajang' }] },
+      { id: 'srv-7', code: '474.3', name: 'Surat Keterangan Kematian', icon: 'FileMinus', desc: 'Keterangan peristiwa kematian warga untuk penerbitan Akta Kematian.', requirements: ['KTP & KK Almarhum', 'KTP Pelapor', 'Surat Keterangan RS/RT'], fields: [{ name: 'nama_almarhum', label: 'Nama Lengkap Almarhum/ah', type: 'text', placeholder: 'Bpk. H. Sulaiman' }, { name: 'tgl_meninggal', label: 'Hari & Tanggal Meninggal', type: 'text', placeholder: 'Senin, 10 Desember 2026' }, { name: 'sebab_meninggal', label: 'Penyebab Meninggal', type: 'text', placeholder: 'Sakit / Usia Lanjut' }] },
+      { id: 'srv-8', code: '474.2', name: 'Surat Keterangan Belum Menikah', icon: 'UserCheck', desc: 'Keterangan status perkawinan belum pernah menikah untuk lamaran kerja atau nikah.', requirements: ['KTP Pemohon', 'Kartu Keluarga (KK)', 'Surat Pengantar RT/RW'], fields: [{ name: 'keperluan', label: 'Keperluan Surat', type: 'text', placeholder: 'Persyaratan Melamar Kerja / Daftar TNI-Polri' }] },
+      { id: 'srv-9', code: '331', name: 'Surat Keterangan Kehilangan', icon: 'Search', desc: 'Pengantar laporan kehilangan dokumen penting atau barang berharga.', requirements: ['KTP Pemohon', 'Kartu Keluarga (KK)'], fields: [{ name: 'barang_hilang', label: 'Dokumen / Barang yang Hilang', type: 'text', placeholder: 'Kartu ATM BRI / Ijazah SD' }, { name: 'lokasi_hilang', label: 'Perkiraan Lokasi & Waktu Hilang', type: 'text', placeholder: 'Sekitar Pasar Rojopolo, 11 Desember 2026' }] },
+      { id: 'srv-10', code: '402', name: 'Surat Keterangan Penghasilan', icon: 'Wallet', desc: 'Keterangan rata-rata penghasilan per bulan bagi pekerja sektor informal.', requirements: ['KTP Pemohon', 'Kartu Keluarga (KK)'], fields: [{ name: 'pekerjaan_detail', label: 'Pekerjaan Sehari-hari', type: 'text', placeholder: 'Petani Tebu / Pedagang' }, { name: 'nominal_penghasilan', label: 'Rata-rata Penghasilan Per Bulan (Rp)', type: 'text', placeholder: 'Rp 2.500.000' }] },
+      { id: 'srv-11', code: '474.2', name: 'Surat Pengantar Nikah (N1-N4)', icon: 'Heart', desc: 'Berkas pengantar administrasi pernikahan menuju KUA Kecamatan Jatiroto.', requirements: ['KTP & KK Calon Mempelai', 'Akta Kelahiran / Ijazah', 'KTP Orang Tua'], fields: [{ name: 'nama_calon', label: 'Nama Lengkap Calon Pasangan', type: 'text', placeholder: 'Siti Aminah' }, { name: 'rencana_nikah', label: 'Rencana Tanggal & Tempat Akad', type: 'text', placeholder: '25 Januari 2027 di KUA Jatiroto' }] },
+      { id: 'srv-12', code: '474', name: 'Surat Keterangan Ahli Waris', icon: 'Users', desc: 'Pernyataan dan keterangan para ahli waris yang sah dari pewaris.', requirements: ['Surat Kematian Pewaris', 'KTP & KK Seluruh Ahli Waris', 'Buku Nikah Pewaris'], fields: [{ name: 'nama_pewaris', label: 'Nama Pewaris (Almarhum)', type: 'text', placeholder: 'Almarhum Bpk. Karyo' }, { name: 'daftar_waris', label: 'Nama-nama Ahli Waris', type: 'text', placeholder: '1. Ibu Sumarni (Istri), 2. Budi (Anak)' }] },
+      { id: 'srv-13', code: '475', name: 'Surat Pengantar Pindah (SKPWNI)', icon: 'Truck', desc: 'Pengantar perpindahan domisili penduduk keluar desa/kabupaten/provinsi.', requirements: ['KTP Asli', 'Kartu Keluarga Asli'], fields: [{ name: 'alamat_tujuan', label: 'Alamat Tujuan Pindah Lengkap', type: 'text', placeholder: 'Jl. Melati No. 10, Kec. Sumbersari, Kab. Jember' }, { name: 'jumlah_pindah', label: 'Jumlah Anggota Keluarga yang Pindah', type: 'text', placeholder: '3 Orang' }] },
+      { id: 'srv-14', code: '470.1', name: 'Surat Keterangan Umum / Beda Nama', icon: 'FileText', desc: 'Keterangan administrasi umum atau klarifikasi perbedaan data dokumen.', requirements: ['KTP Pemohon', 'Kartu Keluarga (KK)', 'Dokumen Pendukung'], fields: [{ name: 'uraian_keterangan', label: 'Uraian Keterangan yang Dibutuhkan', type: 'text', placeholder: 'Menerangkan bahwa nama di KTP dan Ijazah adalah orang yang sama' }] },
+      { id: 'srv-15', code: '300', name: 'Layanan Pengaduan & Aspirasi Masyarakat', icon: 'MessageSquare', desc: 'Sampaikan laporan infrastruktur, layanan publik, atau aspirasi untuk Desa Rojopolo.', requirements: ['KTP Pelapor', 'Foto Bukti / Lokasi Kejadian (Opsional)'], fields: [{ name: 'kategori_aduan', label: 'Kategori Pengaduan', type: 'select', options: ['Infrastruktur & Jalan Desa', 'Pelayanan Administrasi', 'Keamanan & Ketertiban', 'Bantuan Sosial', 'Lainnya'] }, { name: 'isi_aduan', label: 'Detail Laporan / Aspirasi', type: 'text', placeholder: 'Lampu penerangan jalan di Dusun Krajan mati sejak 3 hari lalu' }] }
+    ];
+
+    const INITIAL_OFFICIALS = [
+      { id: 'off-1', username: 'admin', password: '123', nama: 'Rina Marlina, S.AP', jabatan: 'Kasi Pelayanan (Admin Desa)', nip: '19880412 201503 2 004', role: 'PETUGAS', canApprove: true },
+      { id: 'off-2', username: 'sekdes', password: '123', nama: 'Drs. Bambang Hermawan', jabatan: 'Sekretaris Desa Rojopolo', nip: '19791120 200801 1 012', role: 'KADES', canApprove: true },
+      { id: 'off-3', username: 'kades', password: '123', nama: 'H. SUGENG HARIANTO, S.Sos.', jabatan: 'Kepala Desa Rojopolo', nip: '19740817 200501 1 009', role: 'KADES', canApprove: true }
+    ];
+
+    const INITIAL_CITIZENS = [
+      { nik: '3508191505920001', nama: 'Ahmad Fauzi', tempat_lahir: 'Lumajang', tgl_lahir: '1992-05-15', jenis_kelamin: 'Laki-laki', agama: 'Islam', status_kawin: 'Kawin', pekerjaan: 'Wiraswasta', alamat: 'Dusun Krajan RT 003 RW 001, Desa Rojopolo, Kec. Jatiroto', no_hp: '081234567890' },
+      { nik: '3508195208960002', nama: 'Siti Nurhaliza', tempat_lahir: 'Lumajang', tgl_lahir: '1996-08-12', jenis_kelamin: 'Perempuan', agama: 'Islam', status_kawin: 'Belum Kawin', pekerjaan: 'Guru Honorer', alamat: 'Dusun Rojopolo Wetan RT 002 RW 003, Desa Rojopolo, Kec. Jatiroto', no_hp: '085712345678' },
+      { nik: '3508190411800003', nama: 'Bambang Sutrisno', tempat_lahir: 'Jember', tgl_lahir: '1980-11-04', jenis_kelamin: 'Laki-laki', agama: 'Islam', status_kawin: 'Kawin', pekerjaan: 'Petani', alamat: 'Dusun Kebonsari RT 001 RW 002, Desa Rojopolo, Kec. Jatiroto', no_hp: '082198765432' }
+    ];
+
+    const INITIAL_REQUESTS = [
+      {
+        id: 'REQ-20261214-001', no_antrean: 'A-001', no_surat: '503 / 142 / 427.94.08 / 2026', serviceId: 'srv-2', serviceName: 'Surat Keterangan Usaha (SKU)', serviceCode: '503',
+        citizenNik: '3508191505920001', citizenName: 'Ahmad Fauzi', citizenPhone: '081234567890', tanggal_pengajuan: '2026-12-12 09:15', status: 'SELESAI',
+        formData: { nama_usaha: 'UD. Sumber Rejeki Hasil Bumi', jenis_usaha: 'Perdagangan Hasil Pertanian & Tebu', alamat_usaha: 'Dusun Krajan RT 003 RW 001, Desa Rojopolo' },
+        documents: [{ name: 'KTP_Ahmad_Fauzi.jpg', size: '1.2 MB', status: 'Valid' }, { name: 'KK_Ahmad_Fauzi.pdf', size: '2.1 MB', status: 'Valid' }, { name: 'Foto_Toko.jpg', size: '1.8 MB', status: 'Valid' }],
+        catatan_petugas: 'Berkas lengkap dan sesuai data kependudukan.', petugas_verifikator: 'Rina Marlina, S.AP (Kasi Pelayanan)',
+        approved_by: 'H. SUGENG HARIANTO, S.Sos.', approved_jabatan: 'Kepala Desa Rojopolo', approved_nip: '19740817 200501 1 009', tgl_selesai: '2026-12-12 11:30'
+      },
+      {
+        id: 'REQ-20261214-002', no_antrean: 'A-002', no_surat: '470 / 143 / 427.94.08 / 2026', serviceId: 'srv-1', serviceName: 'Surat Keterangan Domisili', serviceCode: '470',
+        citizenNik: '3508195208960002', citizenName: 'Siti Nurhaliza', citizenPhone: '085712345678', tanggal_pengajuan: '2026-12-14 08:40', status: 'MENUNGGU_PERSETUJUAN',
+        formData: { alamat_domisili: 'Dusun Rojopolo Wetan RT 002 RW 003, Desa Rojopolo', keperluan: 'Persyaratan Pemberkasan PPPK Guru' },
+        documents: [{ name: 'KTP_Siti.jpg', size: '980 KB', status: 'Valid' }, { name: 'KK_Siti.jpg', size: '1.4 MB', status: 'Valid' }],
+        catatan_petugas: 'Data terverifikasi valid. Diteruskan ke Pejabat Desa untuk persetujuan.', petugas_verifikator: 'Rina Marlina, S.AP (Kasi Pelayanan)',
+        approved_by: null, approved_jabatan: null, approved_nip: null, tgl_selesai: null
+      },
+      {
+        id: 'REQ-20261214-003', no_antrean: 'A-003', no_surat: '-', serviceId: 'srv-3', serviceName: 'Surat Keterangan Tidak Mampu (SKTM)', serviceCode: '401',
+        citizenNik: '3508190411800003', citizenName: 'Bambang Sutrisno', citizenPhone: '082198765432', tanggal_pengajuan: '2026-12-14 10:12', status: 'PERLU_PERBAIKAN',
+        formData: { nama_anak: 'Dimas Pratama', keperluan: 'Pengajuan KIP Kuliah Universitas Jember' },
+        documents: [{ name: 'KTP_Bambang.jpg', size: '850 KB', status: 'Valid' }, { name: 'Pengantar_RT.jpg', size: '420 KB', status: 'Buram / Tidak Terbaca' }],
+        catatan_petugas: 'Mohon unggah ulang foto Surat Pengantar RT/RW karena gambar terlalu buram dan stempel RT tidak terlihat.', petugas_verifikator: 'Dimas Aditya (Operator Desa)',
+        approved_by: null, approved_jabatan: null, approved_nip: null, tgl_selesai: null
+      },
+      {
+        id: 'REQ-20261214-004', no_antrean: 'A-004', no_surat: '-', serviceId: 'srv-8', serviceName: 'Surat Keterangan Belum Menikah', serviceCode: '474.2',
+        citizenNik: '3508195208960002', citizenName: 'Siti Nurhaliza', citizenPhone: '085712345678', tanggal_pengajuan: '2026-12-14 14:20', status: 'MENUNGGU_VERIFIKASI',
+        formData: { keperluan: 'Administrasi Melamar Pekerjaan di Bank Jatim' },
+        documents: [{ name: 'KTP_Siti.jpg', size: '980 KB', status: 'Menunggu' }, { name: 'KK_Siti.jpg', size: '1.4 MB', status: 'Menunggu' }, { name: 'Surat_RT_02.pdf', size: '650 KB', status: 'Menunggu' }],
+        catatan_petugas: '', petugas_verifikator: '-', approved_by: null, approved_jabatan: null, approved_nip: null, tgl_selesai: null
+      }
+    ];
+
+    const DEFAULT_TEMPLATE_CONFIG = {
+      kabupaten: 'PEMERINTAH KABUPATEN LUMAJANG',
+      kecamatan: 'KECAMATAN JATIROTO',
+      desa: 'DESA ROJOPOLO',
+      alamat_kantor: 'Jl. Raya Rojopolo No. 45, Kode Pos 67355, Email: pemdes.rojopolo@lumajangkab.go.id',
+      wa_desa: '081234567890',
+      nama_kades: 'H. SUGENG HARIANTO, S.Sos.',
+      nip_kades: '19740817 200501 1 009',
+      kode_desa: '427.94.08',
+      logo_url: '',
+      pembuka_surat: 'Yang bertanda tangan di bawah ini Kepala Desa Rojopolo Kecamatan Jatiroto Kabupaten Lumajang, menerangkan dengan sebenarnya bahwa:',
+      penutup_surat: 'Demikian surat keterangan ini dibuat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya.'
+    };
+
+    // Helper format nomor WhatsApp (08... -> 628...)
+    const formatWaNumber = (rawPhone) => {
+      const digits = String(rawPhone || '081234567890').replace(/\D/g, '');
+      if (!digits) return '6281234567890';
+      if (digits.startsWith('0')) return '62' + digits.slice(1);
+      if (digits.startsWith('62')) return digits;
+      return '62' + digits;
+    };
+
+    // Helper format tanggal DD-MM-YYYY dengan tahun lengkap (contoh: 15-12-2026)
+    const formatFullDateDDMMYYYY = (dateInput) => {
+      const pad = (n) => String(n).padStart(2, '0');
+      if (!dateInput) {
+        const now = new Date();
+        return `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`;
+      }
+      const rawPart = String(dateInput).split(',')[0].trim();
+      const match = rawPart.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+      if (match) {
+        const day = pad(match[1]);
+        const month = pad(match[2]);
+        const year = match[3].length === 2 ? `20${match[3]}` : match[3];
+        return `${day}-${month}-${year}`;
+      }
+      const parsed = new Date(dateInput);
+      if (!isNaN(parsed.getTime())) {
+        return `${pad(parsed.getDate())}-${pad(parsed.getMonth() + 1)}-${parsed.getFullYear()}`;
+      }
+      return rawPart;
+    };
+
+    function App() {
+      const [role, setRole] = useState('LANDING');
+      const [activeTab, setActiveTab] = useState('home');
+      const [isSyncing, setIsSyncing] = useState(false);
+
+      const [services, setServices] = useState(INITIAL_SERVICES);
+      const [officials, setOfficials] = useState(INITIAL_OFFICIALS);
+      const [citizens, setCitizens] = useState(INITIAL_CITIZENS);
+      const [requests, setRequests] = useState(INITIAL_REQUESTS);
+      const [templateConfig, setTemplateConfig] = useState(DEFAULT_TEMPLATE_CONFIG);
+
+      // Muat data dari Google Apps Script Backend saat pertama dibuka
+      useEffect(() => {
+        if (window.google && window.google.script && window.google.script.run) {
+          setIsSyncing(true);
+          window.google.script.run
+            .withSuccessHandler((data) => {
+              if (data) {
+                if (data.services) setServices(data.services);
+                if (data.officials) setOfficials(data.officials);
+                if (data.citizens) setCitizens(data.citizens);
+                if (data.requests) setRequests(data.requests);
+                if (data.templateConfig) setTemplateConfig(data.templateConfig);
+              }
+              setIsSyncing(false);
+            })
+            .withFailureHandler(() => setIsSyncing(false))
+            .getAppData();
+        }
+      }, []);
+
+      // Helper simpan otomatis ke server GAS
+      const syncToGAS = (nextState) => {
+        const payload = JSON.stringify({
+          services: nextState.services || services,
+          officials: nextState.officials || officials,
+          citizens: nextState.citizens || citizens,
+          requests: nextState.requests || requests,
+          templateConfig: nextState.templateConfig || templateConfig
+        });
+        if (window.google && window.google.script && window.google.script.run) {
+          window.google.script.run.saveAppData(payload);
+        }
+      };
+
+      const [loggedOfficial, setLoggedOfficial] = useState(null);
+      const [staffLoginUser, setStaffLoginUser] = useState('');
+      const [staffLoginPass, setStaffLoginPass] = useState('');
+
+      const [currentCitizen, setCurrentCitizen] = useState(null);
+      const [authMode, setAuthMode] = useState('LOGIN');
+      const [loginNik, setLoginNik] = useState('');
+      const [loginHp, setLoginHp] = useState('');
+      const [regForm, setRegForm] = useState({
+        nik: '', nama: '', tempat_lahir: 'Lumajang', tgl_lahir: '',
+        jenis_kelamin: 'Laki-laki', agama: 'Islam', status_kawin: 'Belum Kawin',
+        pekerjaan: '', alamat: 'Dusun Krajan, Desa Rojopolo, Kec. Jatiroto', no_hp: ''
+      });
+
+      const [selectedService, setSelectedService] = useState(null);
+      const [dynamicFormValues, setDynamicFormValues] = useState({});
+      const [uploadedFiles, setUploadedFiles] = useState([]);
+      const [previewRequest, setPreviewRequest] = useState(null);
+      const [reuploadModalReq, setReuploadModalReq] = useState(null);
+      const [toast, setToast] = useState(null);
+      const [actionModal, setActionModal] = useState(null);
+      const [noteInput, setNoteInput] = useState('');
+      const [serviceModal, setServiceModal] = useState(null);
+      const [officialModal, setOfficialModal] = useState(null);
+      const [docPreviewModal, setDocPreviewModal] = useState(null);
+      const [searchQuery, setSearchQuery] = useState('');
+      const [filterStatus, setFilterStatus] = useState('ALL');
+
+      const showToast = (message, type = 'success') => {
+        setToast({ message, type });
+        setTimeout(() => setToast(null), 4000);
+      };
+
+      const handleOfficialLogin = (e) => {
+        e.preventDefault();
+        const found = officials.find(
+          o => o.username.toLowerCase() === staffLoginUser.trim().toLowerCase() && o.password === staffLoginPass
+        );
+        if (!found) {
+          showToast('Username atau Password salah! Silakan periksa kembali.', 'error');
+          return;
+        }
+        if (role === 'KADES' && !found.canApprove && found.role !== 'KADES') {
+          showToast('Akun ini tidak memiliki hak akses persetujuan pimpinan.', 'error');
+          return;
+        }
+        setLoggedOfficial(found);
+        setStaffLoginUser('');
+        setStaffLoginPass('');
+        showToast(`Berhasil masuk sebagai ${found.nama} (${found.jabatan})`);
+      };
+
+      const handleCitizenLogin = (e) => {
+        e.preventDefault();
+        const found = citizens.find(c => c.nik === loginNik.trim() && c.no_hp === loginHp.trim());
+        if (found) {
+          setCurrentCitizen(found);
+          setActiveTab('warga_home');
+          showToast(`Selamat datang kembali, ${found.nama}!`);
+        } else {
+          showToast('NIK atau Nomor HP tidak ditemukan. Silakan periksa kembali atau daftar baru.', 'error');
+        }
+      };
+
+      const handleCitizenRegister = (e) => {
+        e.preventDefault();
+        if (regForm.nik.length !== 16) {
+          showToast('NIK harus terdiri dari 16 digit angka!', 'error');
+          return;
+        }
+        if (citizens.some(c => c.nik === regForm.nik)) {
+          showToast('NIK sudah terdaftar! Silakan langsung masuk.', 'error');
+          return;
+        }
+        const newCitizen = { ...regForm };
+        const nextCitizens = [...citizens, newCitizen];
+        setCitizens(nextCitizens);
+        syncToGAS({ citizens: nextCitizens });
+        setCurrentCitizen(newCitizen);
+        setActiveTab('warga_home');
+        showToast('Pendaftaran berhasil! Anda telah masuk ke layanan warga.');
+      };
+
+      const handleSelectServiceForApply = (srv) => {
+        setSelectedService(srv);
+        const initialVals = {};
+        srv.fields.forEach(f => {
+          initialVals[f.name] = f.type === 'select' ? f.options[0] : '';
+        });
+        setDynamicFormValues(initialVals);
+        setUploadedFiles([]);
+        setActiveTab('warga_form');
+      };
+
+      const handleFileUploadSim = (e) => {
+        const files = Array.from(e.target.files);
+        if (!files.length) return;
+        Promise.all(
+          files.map(
+            (f) =>
+              new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                  resolve({
+                    name: f.name,
+                    size: `${(f.size / 1024).toFixed(0)} KB`,
+                    type: f.type || '',
+                    dataUrl: ev.target.result,
+                    status: 'Menunggu'
+                  });
+                };
+                reader.onerror = () => {
+                  resolve({
+                    name: f.name,
+                    size: `${(f.size / 1024).toFixed(0)} KB`,
+                    type: f.type || '',
+                    dataUrl: '',
+                    status: 'Menunggu'
+                  });
+                };
+                reader.readAsDataURL(f);
+              })
+          )
+        ).then((mapped) => {
+          setUploadedFiles((prev) => [...prev, ...mapped]);
+          showToast(`${files.length} dokumen berhasil dilampirkan.`);
+        });
+      };
+
+      const handleDownloadAttachment = (doc) => {
+        if (doc.dataUrl) {
+          const link = document.createElement('a');
+          link.href = doc.dataUrl;
+          link.download = doc.name;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          showToast(`Mengunduh berkas ${doc.name}...`);
+        } else {
+          // Fallback untuk berkas simulasi awal
+          const blob = new Blob(
+            [`DOKUMEN PERSYARATAN SIMULASI SEDJATI ROJOPOLO\nNama Berkas: ${doc.name}\nUkuran: ${doc.size}\nStatus Verifikasi: ${doc.status}`],
+            { type: 'text/plain;charset=utf-8' }
+          );
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `${doc.name.replace(/\.[^/.]+$/, '')}_lampiran.txt`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast(`Berkas simulasi ${doc.name} diunduh.`);
+        }
+      };
+
+      const handleSubmitRequest = (e) => {
+        e.preventDefault();
+        if (uploadedFiles.length === 0) {
+          showToast('Harap unggah minimal 1 dokumen persyaratan (KTP/KK).', 'error');
+          return;
+        }
+        const nextNum = requests.length + 1;
+        const newReq = {
+          id: `REQ-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(nextNum).padStart(3, '0')}`,
+          no_antrean: `A-${String(nextNum).padStart(3, '0')}`,
+          no_surat: '-',
+          serviceId: selectedService.id,
+          serviceName: selectedService.name,
+          serviceCode: selectedService.code,
+          citizenNik: currentCitizen.nik,
+          citizenName: currentCitizen.nama,
+          citizenPhone: currentCitizen.no_hp,
+          tanggal_pengajuan: new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }),
+          status: 'MENUNGGU_VERIFIKASI',
+          formData: dynamicFormValues,
+          documents: uploadedFiles,
+          catatan_petugas: '',
+          petugas_verifikator: '-',
+          approved_by: null,
+          approved_jabatan: null,
+          approved_nip: null,
+          tgl_selesai: null
+        };
+
+        const nextRequests = [newReq, ...requests];
+        setRequests(nextRequests);
+        syncToGAS({ requests: nextRequests });
+        setSelectedService(null);
+        setActiveTab('warga_riwayat');
+        showToast(`Permohonan berhasil dikirim! Nomor Antrean Anda: ${newReq.no_antrean}`);
+      };
+
+      const handleReuploadSubmit = (reqId) => {
+        if (uploadedFiles.length === 0) {
+          showToast('Pilih file dokumen perbaikan terlebih dahulu.', 'error');
+          return;
+        }
+        const nextRequests = requests.map(r => {
+          if (r.id === reqId) {
+            return {
+              ...r,
+              status: 'MENUNGGU_VERIFIKASI',
+              documents: [...r.documents.filter(d => d.status === 'Valid'), ...uploadedFiles],
+              catatan_petugas: 'Pemohon telah mengunggah ulang berkas perbaikan.'
+            };
+          }
+          return r;
+        });
+        setRequests(nextRequests);
+        syncToGAS({ requests: nextRequests });
+        setReuploadModalReq(null);
+        setUploadedFiles([]);
+        showToast('Dokumen perbaikan berhasil dikirim ulang ke petugas desa!');
+      };
+
+      const handlePetugasApprove = (req) => {
+        const generatedNoSurat = `${req.serviceCode} /       / ${templateConfig.kode_desa} / 2026`;
+        const verifikatorLabel = loggedOfficial ? `${loggedOfficial.nama} (${loggedOfficial.jabatan})` : 'Petugas Pelayanan Desa';
+
+        const nextRequests = requests.map(r => {
+          if (r.id === req.id) {
+            return {
+              ...r,
+              status: 'MENUNGGU_PERSETUJUAN',
+              no_surat: generatedNoSurat,
+              documents: r.documents.map(d => ({ ...d, status: 'Valid' })),
+              catatan_petugas: 'Berkas telah diverifikasi lengkap. Surat otomatis dibuat & menunggu persetujuan pejabat.',
+              petugas_verifikator: verifikatorLabel
+            };
+          }
+          return r;
+        });
+        setRequests(nextRequests);
+        syncToGAS({ requests: nextRequests });
+        showToast(`Surat diverifikasi! Nomor Surat ${generatedNoSurat} diteruskan untuk persetujuan.`);
+      };
+
+      const handlePetugasRevision = () => {
+        if (!noteInput.trim()) {
+          showToast('Tuliskan catatan kekurangan berkas untuk warga.', 'error');
+          return;
+        }
+        const verifikatorLabel = loggedOfficial ? `${loggedOfficial.nama} (${loggedOfficial.jabatan})` : 'Petugas Pelayanan Desa';
+        const nextRequests = requests.map(r => {
+          if (r.id === actionModal.req.id) {
+            return {
+              ...r,
+              status: 'PERLU_PERBAIKAN',
+              catatan_petugas: noteInput,
+              petugas_verifikator: verifikatorLabel
+            };
+          }
+          return r;
+        });
+        setRequests(nextRequests);
+        syncToGAS({ requests: nextRequests });
+        setActionModal(null);
+        setNoteInput('');
+        showToast('Catatan perbaikan telah dikirim ke akun & WhatsApp pemohon.', 'info');
+      };
+
+      const handleOfficialFinalApprove = (req) => {
+        const finalNoSurat = req.no_surat !== '-'
+          ? req.no_surat
+          : `${req.serviceCode} /       / ${templateConfig.kode_desa} / 2026`;
+
+        const approverName = loggedOfficial ? loggedOfficial.nama : templateConfig.nama_kades;
+        const approverJabatan = loggedOfficial ? loggedOfficial.jabatan : 'Kepala Desa Rojopolo';
+        const approverNip = loggedOfficial ? loggedOfficial.nip : templateConfig.nip_kades;
+        const now = new Date();
+        const fullDateStr = formatFullDateDDMMYYYY(now);
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}.${String(now.getMinutes()).padStart(2, '0')}`;
+
+        const nextRequests = requests.map(r => {
+          if (r.id === req.id) {
+            return {
+              ...r,
+              status: 'SELESAI',
+              no_surat: finalNoSurat,
+              approved_by: approverName,
+              approved_jabatan: approverJabatan,
+              approved_nip: approverNip,
+              tgl_selesai: `${fullDateStr}, ${timeStr}`,
+              catatan_petugas: `Telah disetujui secara resmi oleh ${approverName} (${approverJabatan}).`
+            };
+          }
+          return r;
+        });
+        setRequests(nextRequests);
+        syncToGAS({ requests: nextRequests });
+        showToast(`Surat ${req.serviceName} resmi disetujui oleh ${approverName} & siap dicetak/diunduh!`);
+      };
+
+      const handleDeleteRequest = (reqId) => {
+        const nextRequests = requests.filter(r => r.id !== reqId);
+        setRequests(nextRequests);
+        syncToGAS({ requests: nextRequests });
+        setActionModal(null);
+        showToast('Data permohonan masuk berhasil dihapus!', 'info');
+      };
+
+      const handleDeleteAttachment = (reqId, docIndex) => {
+        const nextRequests = requests.map(r => {
+          if (r.id === reqId) {
+            return {
+              ...r,
+              documents: r.documents.filter((_, idx) => idx !== docIndex)
+            };
+          }
+          return r;
+        });
+        setRequests(nextRequests);
+        syncToGAS({ requests: nextRequests });
+        showToast('Berkas lampiran berhasil dihapus!', 'info');
+      };
+
+      const handleRejectRequest = () => {
+        if (!noteInput.trim()) {
+          showToast('Masukkan alasan penolakan permohonan.', 'error');
+          return;
+        }
+        const nextRequests = requests.map(r => {
+          if (r.id === actionModal.req.id) {
+            return {
+              ...r,
+              status: 'DITOLAK',
+              catatan_petugas: noteInput
+            };
+          }
+          return r;
+        });
+        setRequests(nextRequests);
+        syncToGAS({ requests: nextRequests });
+        setActionModal(null);
+        setNoteInput('');
+        showToast('Permohonan telah ditolak.', 'error');
+      };
+
+      const handleExportExcel = () => {
+        const headers = ['No Antrean', 'Nomor Surat', 'Tanggal Pengajuan', 'NIK Pemohon', 'Nama Pemohon', 'Jenis Layanan', 'Status', 'Verifikator'];
+        const rows = requests.map(r => [
+          r.no_antrean,
+          `"${r.no_surat}"`,
+          `"${r.tanggal_pengajuan}"`,
+          `"${r.citizenNik}"`,
+          `"${r.citizenName}"`,
+          `"${r.serviceName}"`,
+          r.status,
+          `"${r.petugas_verifikator}"`
+        ]);
+
+        const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement('a');
+        link.setAttribute('href', encodedUri);
+        link.setAttribute('download', `Laporan_Pelayanan_Desa_Rojopolo_${new Date().toISOString().slice(0, 10)}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast('Laporan rekapitulasi berhasil diunduh dalam format Excel (.CSV)!');
+      };
+
+      const stats = useMemo(() => {
+        const total = requests.length;
+        const selesai = requests.filter(r => r.status === 'SELESAI').length;
+        const menungguVerif = requests.filter(r => r.status === 'MENUNGGU_VERIFIKASI').length;
+        const menungguPersetujuan = requests.filter(r => r.status === 'MENUNGGU_PERSETUJUAN').length;
+        const perbaikan = requests.filter(r => r.status === 'PERLU_PERBAIKAN').length;
+        const ditolak = requests.filter(r => r.status === 'DITOLAK').length;
+
+        const byService = {};
+        requests.forEach(r => {
+          byService[r.serviceName] = (byService[r.serviceName] || 0) + 1;
+        });
+
+        return { total, selesai, menungguVerif, menungguPersetujuan, perbaikan, ditolak, byService };
+      }, [requests]);
+
+      const renderStatusBadge = (status) => {
+        switch (status) {
+          case 'SELESAI':
+            return <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200"><CheckCircle className="w-3.5 h-3.5" /> Disetujui & Siap Unduh</span>;
+          case 'MENUNGGU_PERSETUJUAN':
+            return <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200"><Award className="w-3.5 h-3.5" /> Menunggu Persetujuan</span>;
+          case 'MENUNGGU_VERIFIKASI':
+            return <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200"><Clock className="w-3.5 h-3.5" /> Menunggu Verifikasi</span>;
+          case 'PERLU_PERBAIKAN':
+            return <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200"><AlertCircle className="w-3.5 h-3.5" /> Perlu Perbaikan Berkas</span>;
+          case 'DITOLAK':
+            return <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200"><XCircle className="w-3.5 h-3.5" /> Ditolak</span>;
+          default:
+            return null;
+        }
+      };
+
+      const LetterPreviewModal = ({ req, onClose }) => {
+        if (!req) return null;
+        const citizen = citizens.find(c => c.nik === req.citizenNik) || {
+          nama: req.citizenName, nik: req.citizenNik, tempat_lahir: 'Lumajang',
+          tgl_lahir: '1990-01-01', jenis_kelamin: 'Laki-laki', agama: 'Islam',
+          status_kawin: 'Kawin', pekerjaan: 'Wiraswasta', alamat: 'Desa Rojopolo, Kec. Jatiroto'
+        };
+
+        // Penandatangan surat PDF & Word selalu Kepala Desa sesuai pengaturan Template & Kop Surat
+        const signerName = templateConfig.nama_kades;
+        const signerJabatan = 'Kepala Desa Rojopolo';
+        const signerNip = templateConfig.nip_kades;
+        const formattedLetterDate = formatFullDateDDMMYYYY(req.tgl_selesai || new Date());
+        const displayNoSurat = req.no_surat !== '-' ? req.no_surat : `${req.serviceCode} /       / ${templateConfig.kode_desa} / 2026`;
+
+        const handlePrint = () => {
+          window.print();
+        };
+
+        const handleExportWord = () => {
+          const extraRowsHtml = Object.entries(req.formData || {})
+            .map(([key, val]) => {
+              const label = key.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+              return `<tr><td style="width:190px;padding:3px 0;vertical-align:top;">${label}</td><td style="width:14px;padding:3px 0;vertical-align:top;">:</td><td style="padding:3px 0;font-weight:bold;">${val || '-'}</td></tr>`;
+            })
+            .join('');
+
+          const logoHtml = templateConfig.logo_url
+            ? `<img src="${templateConfig.logo_url}" width="72" height="84" style="object-fit:contain;" />`
+            : `<div style="width:68px;height:78px;border:2px solid #1e3a8a;text-align:center;line-height:74px;font-weight:bold;font-size:18pt;color:#1e3a8a;">DR</div>`;
+
+          const wordHtml = `
+            <html xmlns:o='urn:schemas-microsoft-com:office:office'
+                  xmlns:w='urn:schemas-microsoft-com:office:word'
+                  xmlns='http://www.w3.org/TR/REC-html40'>
+            <head>
+              <meta charset='utf-8'>
+              <title>${req.serviceName}</title>
+              <style>
+                @page Section1 {
+                  size: 215mm 330mm;
+                  margin: 15mm 18mm 15mm 18mm;
+                }
+                div.Section1 { page: Section1; }
+                body { font-family: 'Times New Roman', Times, serif; font-size: 12pt; color: #000000; }
+                table { border-collapse: collapse; }
+              </style>
+            </head>
+            <body>
+              <div class="Section1">
+                <table style="width:100%;border-bottom:3pt double #000000;padding-bottom:8px;margin-bottom:14px;">
+                  <tr>
+                    <td style="width:85px;text-align:center;vertical-align:middle;">${logoHtml}</td>
+                    <td style="text-align:center;vertical-align:middle;">
+                      <div style="font-size:13pt;font-weight:bold;text-transform:uppercase;">${templateConfig.kabupaten}</div>
+                      <div style="font-size:13pt;font-weight:bold;text-transform:uppercase;">${templateConfig.kecamatan}</div>
+                      <div style="font-size:16pt;font-weight:bold;text-transform:uppercase;letter-spacing:1px;">${templateConfig.desa}</div>
+                      <div style="font-size:9.5pt;font-style:italic;margin-top:2px;">${templateConfig.alamat_kantor}</div>
+                    </td>
+                  </tr>
+                </table>
+
+                <div style="text-align:center;margin-bottom:16px;">
+                  <div style="font-size:13pt;font-weight:bold;text-decoration:underline;text-transform:uppercase;">${req.serviceName}</div>
+                  <div style="font-size:11pt;margin-top:3px;">Nomor: <strong>${displayNoSurat}</strong></div>
+                </div>
+
+                <p style="text-align:justify;line-height:1.5;margin-bottom:12px;">${templateConfig.pembuka_surat}</p>
+
+                <table style="width:100%;margin-bottom:12px;line-height:1.45;">
+                  <tr><td style="width:190px;padding:2px 0;">Nama Lengkap</td><td style="width:14px;">:</td><td style="font-weight:bold;text-transform:uppercase;">${citizen.nama}</td></tr>
+                  <tr><td style="padding:2px 0;">NIK</td><td>:</td><td>${citizen.nik}</td></tr>
+                  <tr><td style="padding:2px 0;">Tempat / Tanggal Lahir</td><td>:</td><td>${citizen.tempat_lahir}, ${citizen.tgl_lahir}</td></tr>
+                  <tr><td style="padding:2px 0;">Jenis Kelamin</td><td>:</td><td>${citizen.jenis_kelamin}</td></tr>
+                  <tr><td style="padding:2px 0;">Agama / Status</td><td>:</td><td>${citizen.agama} / ${citizen.status_kawin}</td></tr>
+                  <tr><td style="padding:2px 0;">Pekerjaan</td><td>:</td><td>${citizen.pekerjaan}</td></tr>
+                  <tr><td style="padding:2px 0;vertical-align:top;">Alamat</td><td style="vertical-align:top;">:</td><td>${citizen.alamat}</td></tr>
+                </table>
+
+                <p style="text-align:justify;line-height:1.5;margin-bottom:8px;">
+                  Berdasarkan data kependudukan dan pengantar RT/RW setempat, nama tersebut di atas benar-benar warga Desa Rojopolo dengan rincian keterangan sebagai berikut:
+                </p>
+
+                <div style="border:1px solid #333333;padding:8px 12px;margin-bottom:14px;">
+                  <table style="width:100%;line-height:1.45;">${extraRowsHtml}</table>
+                </div>
+
+                <p style="text-align:justify;line-height:1.5;margin-bottom:24px;">${templateConfig.penutup_surat}</p>
+
+                <table style="width:100%;margin-top:12px;">
+                  <tr>
+                    <td style="width:52%;"></td>
+                    <td style="width:48%;text-align:center;">
+                      <div>Rojopolo, ${formattedLetterDate}</div>
+                      <div style="font-weight:bold;">${signerJabatan}</div>
+                      <br/><br/><br/><br/>
+                      <div style="font-weight:bold;text-decoration:underline;text-transform:uppercase;">${signerName}</div>
+                      ${signerNip ? `<div style="font-size:10pt;">NIP. ${signerNip}</div>` : ''}
+                    </td>
+                  </tr>
+                </table>
+              </div>
+            </body>
+            </html>
+          `;
+
+          const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const safeFileName = `${req.serviceName}_${citizen.nama}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+          link.href = url;
+          link.download = `${safeFileName}.doc`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast('Dokumen surat berhasil diunduh dalam format MS Word (.doc)!');
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:bg-white print:p-0">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[95vh] print:max-h-none print:shadow-none print:rounded-none">
+              <div className="bg-blue-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+                <div className="flex items-center gap-3">
+                  <FileCheck className="w-6 h-6 text-blue-300" />
+                  <div>
+                    <h3 className="font-bold text-lg">Preview Dokumen Surat Resmi</h3>
+                    <p className="text-xs text-blue-200">Otomatisasi Template Pemerintah Desa Rojopolo (Ukuran F4)</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={handlePrint}
+                    className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl font-semibold text-xs sm:text-sm transition shadow-lg"
+                  >
+                    <Printer className="w-4 h-4" /> Cetak PDF
+                  </button>
+                  <button
+                    onClick={handleExportWord}
+                    className="flex items-center gap-2 bg-sky-500 hover:bg-sky-600 text-white px-4 py-2 rounded-xl font-semibold text-xs sm:text-sm transition shadow-lg"
+                  >
+                    <FileText className="w-4 h-4" /> Cetak MS Word
+                  </button>
+                  <button onClick={onClose} className="p-2 hover:bg-blue-800 rounded-xl transition">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-6 sm:p-12 overflow-y-auto bg-slate-100 print:bg-white print:p-0 flex-1">
+                <div id="printable-letter" className="bg-white mx-auto max-w-[215mm] min-h-[330mm] p-8 sm:p-14 shadow-md border border-slate-200 print:shadow-none print:border-none text-slate-900 font-serif">
+                  <div className="flex items-center border-b-4 border-double border-slate-900 pb-4 mb-6">
+                    <div className="w-16 h-20 sm:w-20 sm:h-24 flex-shrink-0 flex items-center justify-center mr-4">
+                      {templateConfig.logo_url ? (
+                        <img
+                          src={templateConfig.logo_url}
+                          alt="Logo Kop Surat Desa Rojopolo"
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        /* Logo Lambang Daerah SVG Default */
+                        <svg viewBox="0 0 100 120" className="w-full h-full">
+                          <path d="M50 5 L90 25 L90 70 C90 95 50 115 50 115 C50 115 10 95 10 70 L10 25 Z" fill="#1e3a8a" stroke="#0f172a" strokeWidth="4"/>
+                          <path d="M50 15 L80 30 L80 68 C80 88 50 104 50 104 C50 104 20 88 20 68 L20 30 Z" fill="#ffffff"/>
+                          <polygon points="50,25 56,42 74,42 60,53 65,70 50,59 35,70 40,53 26,42 44,42" fill="#eab308"/>
+                          <path d="M30 82 Q50 72 70 82 L65 92 Q50 84 35 92 Z" fill="#15803d"/>
+                        </svg>
+                      )}
+                    </div>
+                    <div className="text-center flex-1">
+                      <h2 className="text-base sm:text-lg font-bold tracking-wide uppercase">{templateConfig.kabupaten}</h2>
+                      <h2 className="text-base sm:text-lg font-bold tracking-wide uppercase">{templateConfig.kecamatan}</h2>
+                      <h1 className="text-xl sm:text-2xl font-extrabold tracking-widest uppercase mt-0.5">{templateConfig.desa}</h1>
+                      <p className="text-xs sm:text-sm italic mt-1 font-sans text-slate-700">{templateConfig.alamat_kantor}</p>
+                    </div>
+                  </div>
+                  {/* JUDUL & NOMOR SURAT */}
+                  <div className="text-center mb-6">
+                    <h3 className="text-lg sm:text-xl font-bold underline uppercase tracking-wider">{req.serviceName}</h3>
+                    <p className="text-sm font-sans mt-1">
+                      Nomor: <span className="font-semibold whitespace-pre">{displayNoSurat}</span>
+                    </p>
+                  </div>
+
+                  <p className="text-sm sm:text-base leading-relaxed mb-4 text-justify">
+                    {templateConfig.pembuka_surat}
+                  </p>
+
+                  <table className="w-full text-sm sm:text-base mb-5 leading-relaxed">
+                    <tbody>
+                      <tr><td className="w-44 py-1">Nama Lengkap</td><td className="w-4">:</td><td className="font-bold uppercase">{citizen.nama}</td></tr>
+                      <tr><td className="py-1">NIK</td><td>:</td><td className="font-mono">{citizen.nik}</td></tr>
+                      <tr><td className="py-1">Tempat / Tanggal Lahir</td><td>:</td><td>{citizen.tempat_lahir}, {citizen.tgl_lahir}</td></tr>
+                      <tr><td className="py-1">Jenis Kelamin</td><td>:</td><td>{citizen.jenis_kelamin}</td></tr>
+                      <tr><td className="py-1">Agama / Status</td><td>:</td><td>{citizen.agama} / {citizen.status_kawin}</td></tr>
+                      <tr><td className="py-1">Pekerjaan</td><td>:</td><td>{citizen.pekerjaan}</td></tr>
+                      <tr><td className="py-1 align-top">Alamat</td><td className="align-top">:</td><td>{citizen.alamat}</td></tr>
+                    </tbody>
+                  </table>
+
+                  <div className="mb-5">
+                    <p className="text-sm sm:text-base leading-relaxed mb-2 text-justify">
+                      Berdasarkan data kependudukan dan pengantar RT/RW setempat, nama tersebut di atas benar-benar warga Desa Rojopolo dengan rincian keterangan sebagai berikut:
+                    </p>
+                    <div className="bg-slate-50 border border-slate-300 p-4 rounded-lg print:bg-transparent print:border-slate-800">
+                      <table className="w-full text-sm sm:text-base">
+                        <tbody>
+                          {Object.entries(req.formData || {}).map(([key, val]) => (
+                            <tr key={key}>
+                              <td className="w-48 py-1 capitalize font-medium">{key.replace(/_/g, ' ')}</td>
+                              <td className="w-4">:</td>
+                              <td className="font-semibold">{val || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <p className="text-sm sm:text-base leading-relaxed mb-8 print:mb-6 text-justify">
+                    {templateConfig.penutup_surat}
+                  </p>
+
+                  <div className="signature-block flex justify-end mt-6 print:mt-4">
+                    <div className="w-76 text-center">
+                      <p className="text-sm sm:text-base">Rojopolo, {formattedLetterDate}</p>
+                      <p className="text-sm sm:text-base font-bold mb-2">{signerJabatan}</p>
+
+                      {req.approved_by ? (
+                        <div className="my-3 flex flex-col items-center justify-center">
+                          <div className="print:hidden border-2 border-emerald-700 bg-emerald-50/70 px-4 py-2 rounded-lg text-center font-sans">
+                            <p className="text-xs font-extrabold text-emerald-800 uppercase tracking-wide flex items-center justify-center gap-1">
+                              <CheckCircle className="w-4 h-4" /> DISETUJUI RESMI
+                            </p>
+                            <p className="text-[10px] text-slate-600 mt-0.5">Reg. Sistem: {req.id}</p>
+                            <p className="text-[10px] text-slate-500">Siap Cetak & Stempel Basah Desa</p>
+                          </div>
+                          <div className="hidden print:block h-20 w-full"></div>
+                        </div>
+                      ) : (
+                        <div className="h-20 flex items-center justify-center text-xs text-slate-400 italic font-sans border border-dashed border-slate-300 rounded my-2 print:border-none print:text-transparent">
+                          [Menunggu Persetujuan Pejabat Desa]
+                        </div>
+                      )}
+
+                      <p className="text-sm sm:text-base font-bold underline uppercase mt-2">{signerName}</p>
+                      {signerNip && <p className="text-xs font-sans text-slate-600">NIP. {signerNip}</p>}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      // TAMPILAN 1: LANDING
+      if (role === 'LANDING') {
+        return (
+          <div className="min-h-screen bg-gradient-to-br from-blue-950 via-blue-900 to-sky-800 text-white flex flex-col">
+            <header className="border-b border-white/15 bg-blue-950/40 backdrop-blur-md sticky top-0 z-30">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-white text-blue-900 flex items-center justify-center font-extrabold text-xl shadow-lg">SR</div>
+                  <div>
+                    <h1 className="font-bold text-lg sm:text-xl tracking-tight leading-none">SEDJATI ROJOPOLO</h1>
+                    <p className="text-xs text-blue-200 mt-1">Kecamatan Jatiroto, Kabupaten Lumajang</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {isSyncing && <span className="text-xs text-sky-300 animate-pulse">Menyinkronkan data...</span>}
+                </div>
+              </div>
+            </header>
+
+            <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-16 flex flex-col justify-center">
+              <div className="text-center max-w-3xl mx-auto mb-12">
+                <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 text-xs sm:text-sm font-medium mb-4">
+                  <Sparkles className="w-4 h-4 text-amber-300" /> Pelayanan Publik Digital & Otomatisasi Surat Desa
+                </span>
+                <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight mb-4">
+                  Urus Surat Administrasi Desa Dari Rumah <span className="text-sky-300">Tanpa Antre</span>
+                </h2>
+                <p className="text-blue-100 text-base sm:text-lg leading-relaxed">
+                  Aplikasi Sedjati Rojopolo memudahkan warga mengajukan 15 jenis surat keterangan & pengantar secara online, terverifikasi cepat, dan disetujui secara resmi.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mx-auto w-full">
+                <div className="bg-white text-slate-800 rounded-3xl p-7 shadow-2xl border border-blue-100 flex flex-col justify-between hover:-translate-y-1 transition duration-300">
+                  <div>
+                    <div className="w-14 h-14 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mb-5"><Users className="w-8 h-8" /></div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1 rounded-full">Untuk Warga</span>
+                    <h3 className="text-2xl font-bold mt-3 text-slate-900">Portal Masyarakat</h3>
+                    <p className="text-slate-600 text-sm mt-2 leading-relaxed">
+                      Ajukan surat keterangan dari HP, unggah foto KTP/KK, pantau status secara real-time, dan unduh surat selesai dalam format PDF.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => { setRole('WARGA'); setActiveTab(currentCitizen ? 'warga_home' : 'warga_auth'); }}
+                    className="mt-8 w-full py-4 px-5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 text-base transition"
+                  >
+                    Masuk Layanan Warga <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="bg-white text-slate-800 rounded-3xl p-7 shadow-2xl border border-blue-100 flex flex-col justify-between hover:-translate-y-1 transition duration-300">
+                  <div>
+                    <div className="flex items-center justify-between mb-5">
+                      <div className="w-14 h-14 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center"><ShieldCheck className="w-8 h-8" /></div>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg"><Lock className="w-3.5 h-3.5" /> Terkunci</span>
+                    </div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-sky-700 bg-sky-50 px-3 py-1 rounded-full">Operator & Admin Desa</span>
+                    <h3 className="text-2xl font-bold mt-3 text-slate-900">Dashboard Petugas Desa</h3>
+                    <p className="text-slate-600 text-sm mt-2 leading-relaxed">
+                      Verifikasi berkas masuk, generate surat otomatis, kelola layanan, template surat, serta tambah akun pejabat penyetuju.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => { setRole('PETUGAS'); setActiveTab('petugas_antrean'); }}
+                    className="mt-8 w-full py-4 px-5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl shadow-lg flex items-center justify-center gap-2 text-base transition"
+                  >
+                    <Lock className="w-4 h-4" /> Masuk Dashboard Petugas
+                  </button>
+                </div>
+
+                <div className="bg-white text-slate-800 rounded-3xl p-7 shadow-2xl border border-blue-100 flex flex-col justify-between hover:-translate-y-1 transition duration-300">
+                  <div>
+                    <div className="flex items-center justify-between mb-5">
+                      <div className="w-14 h-14 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center"><Award className="w-8 h-8" /></div>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg"><Lock className="w-3.5 h-3.5" /> Terkunci</span>
+                    </div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-3 py-1 rounded-full">Pimpinan & Pejabat Penyetuju</span>
+                    <h3 className="text-2xl font-bold mt-3 text-slate-900">Dashboard Kepala Desa</h3>
+                    <p className="text-slate-600 text-sm mt-2 leading-relaxed">
+                      Persetujuan surat resmi oleh Kepala Desa atau pejabat yang diberi wewenang, statistik pelayanan, kinerja perangkat, & laporan Excel/PDF.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => { setRole('KADES'); setActiveTab('kades_overview'); }}
+                    className="mt-8 w-full py-4 px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 text-base transition"
+                  >
+                    <Lock className="w-4 h-4" /> Masuk Dashboard Kades
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-12 grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-4xl mx-auto w-full">
+                <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-4 text-center">
+                  <p className="text-2xl sm:text-3xl font-extrabold text-white">{services.length}</p>
+                  <p className="text-xs text-blue-200 mt-1">Jenis Layanan Online</p>
+                </div>
+                <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-4 text-center">
+                  <p className="text-2xl sm:text-3xl font-extrabold text-emerald-300">{stats.selesai}</p>
+                  <p className="text-xs text-blue-200 mt-1">Surat Selesai Terbit</p>
+                </div>
+                <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-4 text-center">
+                  <p className="text-2xl sm:text-3xl font-extrabold text-amber-300">{stats.menungguVerif + stats.menungguPersetujuan}</p>
+                  <p className="text-xs text-blue-200 mt-1">Dalam Proses Verifikasi</p>
+                </div>
+                <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-4 text-center">
+                  <p className="text-2xl sm:text-3xl font-extrabold text-sky-300">{citizens.length}</p>
+                  <p className="text-xs text-blue-200 mt-1">Warga Terdaftar</p>
+                </div>
+              </div>
+            </main>
+          </div>
+        );
+      }
+
+      // TAMPILAN 2: PORTAL MASYARAKAT
+      if (role === 'WARGA') {
+        const myRequests = currentCitizen ? requests.filter(r => r.citizenNik === currentCitizen.nik) : [];
+        return (
+          <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
+            {toast && (
+              <div className={`fixed top-4 right-4 z-50 px-5 py-3.5 rounded-2xl shadow-xl text-white font-medium flex items-center gap-2.5 animate-bounce ${toast.type === 'error' ? 'bg-rose-600' : toast.type === 'info' ? 'bg-blue-700' : 'bg-emerald-600'}`}>
+                <CheckCircle className="w-5 h-5 flex-shrink-0" />
+                <span className="text-sm">{toast.message}</span>
+              </div>
+            )}
+
+            <header className="bg-blue-700 text-white shadow-md sticky top-0 z-30">
+              <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <button onClick={() => setRole('LANDING')} className="p-2 bg-blue-800 hover:bg-blue-900 rounded-xl transition"><ArrowLeft className="w-5 h-5" /></button>
+                  <div>
+                    <h1 className="font-bold text-base sm:text-lg leading-tight">Layanan Warga Desa Rojopolo</h1>
+                    <p className="text-xs text-blue-200">Mudah, Cepat, Tanpa Antre</p>
+                  </div>
+                </div>
+                {currentCitizen && (
+                  <div className="flex items-center gap-2">
+                    <div className="hidden sm:block text-right mr-2">
+                      <p className="text-sm font-bold leading-none">{currentCitizen.nama}</p>
+                      <p className="text-xs text-blue-200 mt-0.5">NIK: {currentCitizen.nik}</p>
+                    </div>
+                    <button onClick={() => { setCurrentCitizen(null); setActiveTab('warga_auth'); }} className="bg-rose-500 hover:bg-rose-600 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition">
+                      <LogOut className="w-4 h-4" /> Keluar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </header>
+
+            <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 pb-24">
+              {!currentCitizen ? (
+                <div className="max-w-md mx-auto bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden mt-4">
+                  <div className="bg-blue-600 p-6 text-white text-center">
+                    <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-3"><User className="w-9 h-9 text-white" /></div>
+                    <h2 className="text-2xl font-bold">Masuk Layanan Warga</h2>
+                    <p className="text-sm text-blue-100 mt-1">Gunakan NIK (16 Digit) dan Nomor HP / WhatsApp</p>
+                  </div>
+
+                  <div className="flex border-b border-slate-200">
+                    <button onClick={() => setAuthMode('LOGIN')} className={`flex-1 py-3.5 font-bold text-sm transition ${authMode === 'LOGIN' ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50' : 'text-slate-500'}`}>Sudah Terdaftar (Masuk)</button>
+                    <button onClick={() => setAuthMode('REGISTER')} className={`flex-1 py-3.5 font-bold text-sm transition ${authMode === 'REGISTER' ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50' : 'text-slate-500'}`}>Warga Baru (Daftar)</button>
+                  </div>
+
+                  {authMode === 'LOGIN' ? (
+                    <form onSubmit={handleCitizenLogin} className="p-6 space-y-5">
+                      <div>
+                        <label className="block text-sm font-bold text-slate-700 mb-1.5">Nomor Induk Kependudukan (NIK)</label>
+                        <input type="text" maxLength={16} required value={loginNik} onChange={e => setLoginNik(e.target.value)} placeholder="Contoh: 3508191505920001" className="w-full px-4 py-3.5 rounded-xl border-2 border-slate-200 focus:border-blue-600 focus:outline-none text-base font-mono" />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-bold text-slate-700 mb-1.5">Nomor HP / WhatsApp Aktif</label>
+                        <input type="tel" required value={loginHp} onChange={e => setLoginHp(e.target.value)} placeholder="Contoh: 081234567890" className="w-full px-4 py-3.5 rounded-xl border-2 border-slate-200 focus:border-blue-600 focus:outline-none text-base" />
+                      </div>
+                      <button type="submit" className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl text-lg shadow-lg shadow-blue-600/30 transition">Masuk Sekarang</button>
+                      <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 text-xs text-blue-900">
+                        <p className="font-bold mb-1 flex items-center gap-1"><Info className="w-4 h-4" /> Akun Warga Simulasi (Klik untuk isi):</p>
+                        <div className="space-y-1 mt-1.5">
+                          {citizens.map(c => (
+                            <button type="button" key={c.nik} onClick={() => { setLoginNik(c.nik); setLoginHp(c.no_hp); }} className="block w-full text-left px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-100 border border-blue-200 transition">
+                              <span className="font-bold">{c.nama}</span> — NIK: {c.nik}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleCitizenRegister} className="p-6 space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">NIK (16 Digit) *</label>
+                        <input type="text" maxLength={16} required value={regForm.nik} onChange={e => setRegForm({ ...regForm, nik: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono" placeholder="350819..." />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap Sesuai KTP *</label>
+                        <input type="text" required value={regForm.nama} onChange={e => setRegForm({ ...regForm, nama: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300" placeholder="Nama lengkap Anda" />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Tempat Lahir</label>
+                          <input type="text" required value={regForm.tempat_lahir} onChange={e => setRegForm({ ...regForm, tempat_lahir: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Tanggal Lahir *</label>
+                          <input type="date" required value={regForm.tgl_lahir} onChange={e => setRegForm({ ...regForm, tgl_lahir: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300" />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Jenis Kelamin</label>
+                          <select value={regForm.jenis_kelamin} onChange={e => setRegForm({ ...regForm, jenis_kelamin: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-slate-300">
+                            <option>Laki-laki</option><option>Perempuan</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Pekerjaan *</label>
+                          <input type="text" required value={regForm.pekerjaan} onChange={e => setRegForm({ ...regForm, pekerjaan: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300" placeholder="Petani / Swasta" />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Alamat Lengkap di Desa Rojopolo *</label>
+                        <input type="text" required value={regForm.alamat} onChange={e => setRegForm({ ...regForm, alamat: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Nomor HP / WhatsApp *</label>
+                        <input type="tel" required value={regForm.no_hp} onChange={e => setRegForm({ ...regForm, no_hp: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300" placeholder="08..." />
+                      </div>
+                      <button type="submit" className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl text-base shadow-lg">Daftar & Masuk Layanan</button>
+                    </form>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-3 mb-6">
+                    <button onClick={() => setActiveTab('warga_home')} className={`p-4 rounded-2xl font-bold flex flex-col sm:flex-row items-center justify-center gap-2 border-2 transition ${activeTab === 'warga_home' || activeTab === 'warga_form' ? 'bg-blue-600 text-white border-blue-600 shadow-lg' : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'}`}>
+                      <Plus className="w-6 h-6" /><span className="text-xs sm:text-base">Ajukan Surat</span>
+                    </button>
+                    <button onClick={() => setActiveTab('warga_riwayat')} className={`p-4 rounded-2xl font-bold flex flex-col sm:flex-row items-center justify-center gap-2 border-2 transition relative ${activeTab === 'warga_riwayat' ? 'bg-blue-600 text-white border-blue-600 shadow-lg' : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'}`}>
+                      <Clock className="w-6 h-6" /><span className="text-xs sm:text-base">Status & Riwayat ({myRequests.length})</span>
+                      {myRequests.some(r => r.status === 'PERLU_PERBAIKAN') && (
+                        <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-amber-500 text-white text-xs rounded-full flex items-center justify-center font-extrabold animate-ping" />
+                      )}
+                    </button>
+                    <button onClick={() => setActiveTab('warga_profil')} className={`p-4 rounded-2xl font-bold flex flex-col sm:flex-row items-center justify-center gap-2 border-2 transition ${activeTab === 'warga_profil' ? 'bg-blue-600 text-white border-blue-600 shadow-lg' : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'}`}>
+                      <User className="w-6 h-6" /><span className="text-xs sm:text-base">Profil Saya</span>
+                    </button>
+                  </div>
+
+                  {activeTab === 'warga_home' && (
+                    <div>
+                      <div className="bg-gradient-to-r from-blue-600 to-sky-600 rounded-3xl p-6 text-white mb-6 shadow-lg">
+                        <h2 className="text-xl sm:text-2xl font-bold">Halo, {currentCitizen.nama}! 👋</h2>
+                        <p className="text-blue-100 text-sm sm:text-base mt-1">
+                          Silakan pilih jenis surat yang ingin Anda urus di bawah ini. Identitas Anda akan terisi otomatis.
+                        </p>
+                      </div>
+
+                      <div className="mb-4">
+                        <div className="relative">
+                          <Search className="w-5 h-5 text-slate-400 absolute left-4 top-3.5" />
+                          <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            placeholder="Cari jenis surat (contoh: Domisili, Usaha, SKTM, Nikah)..."
+                            className="w-full pl-12 pr-4 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-sm focus:border-blue-500 focus:outline-none text-base"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {services
+                          .filter(s => s.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                          .map((srv, idx) => (
+                            <button
+                              key={srv.id}
+                              onClick={() => handleSelectServiceForApply(srv)}
+                              className="bg-white hover:bg-blue-50/60 border-2 border-slate-200 hover:border-blue-500 rounded-2xl p-5 text-left transition shadow-sm hover:shadow-md flex flex-col justify-between group"
+                            >
+                              <div>
+                                <div className="flex items-center justify-between mb-3">
+                                  <span className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 font-bold flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition">
+                                    {idx + 1}
+                                  </span>
+                                  <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">
+                                    Kode {srv.code}
+                                  </span>
+                                </div>
+                                <h3 className="font-bold text-lg text-slate-900 group-hover:text-blue-700">{srv.name}</h3>
+                                <p className="text-xs sm:text-sm text-slate-500 mt-1.5 line-clamp-2">{srv.desc}</p>
+                              </div>
+                              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-blue-600 font-bold text-sm">
+                                <span>Ajukan Surat Ini</span>
+                                <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition" />
+                              </div>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeTab === 'warga_form' && selectedService && (
+                    <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
+                      <div className="bg-blue-600 text-white p-6 flex items-center justify-between">
+                        <div>
+                          <span className="text-xs uppercase tracking-wider bg-blue-500 px-3 py-1 rounded-full font-semibold">Formulir Pengajuan Online</span>
+                          <h2 className="text-xl sm:text-2xl font-bold mt-2">{selectedService.name}</h2>
+                        </div>
+                        <button onClick={() => setActiveTab('warga_home')} className="px-4 py-2 bg-white/15 hover:bg-white/25 rounded-xl text-sm font-bold">Ganti Layanan</button>
+                      </div>
+
+                      <form onSubmit={handleSubmitRequest} className="p-6 sm:p-8 space-y-6">
+                        <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-5">
+                          <h3 className="font-bold text-blue-900 flex items-center gap-2 mb-3"><UserCheck className="w-5 h-5 text-blue-600" /> Data Pemohon (Terisi Otomatis)</h3>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                            <div><span className="text-slate-500">Nama Lengkap:</span> <span className="font-bold">{currentCitizen.nama}</span></div>
+                            <div><span className="text-slate-500">NIK:</span> <span className="font-mono font-bold">{currentCitizen.nik}</span></div>
+                            <div><span className="text-slate-500">TTL:</span> <span className="font-semibold">{currentCitizen.tempat_lahir}, {currentCitizen.tgl_lahir}</span></div>
+                            <div><span className="text-slate-500">No. WhatsApp:</span> <span className="font-semibold">{currentCitizen.no_hp}</span></div>
+                            <div className="sm:col-span-2"><span className="text-slate-500">Alamat:</span> <span className="font-semibold">{currentCitizen.alamat}</span></div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <h3 className="font-bold text-lg text-slate-900 mb-3">1. Lengkapi Keterangan Permohonan</h3>
+                          <div className="space-y-4">
+                            {selectedService.fields.map(field => (
+                              <div key={field.name}>
+                                <label className="block text-sm font-bold text-slate-700 mb-1.5">{field.label} *</label>
+                                {field.type === 'select' ? (
+                                  <select value={dynamicFormValues[field.name] || ''} onChange={e => setDynamicFormValues({ ...dynamicFormValues, [field.name]: e.target.value })} className="w-full px-4 py-3.5 rounded-xl border-2 border-slate-200 focus:border-blue-600 focus:outline-none text-base bg-white">
+                                    {field.options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                                  </select>
+                                ) : (
+                                  <input type="text" required placeholder={field.placeholder} value={dynamicFormValues[field.name] || ''} onChange={e => setDynamicFormValues({ ...dynamicFormValues, [field.name]: e.target.value })} className="w-full px-4 py-3.5 rounded-xl border-2 border-slate-200 focus:border-blue-600 focus:outline-none text-base" />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <h3 className="font-bold text-lg text-slate-900 mb-2">2. Unggah Dokumen Persyaratan (JPG, PNG, PDF)</h3>
+                          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 mb-3 text-sm text-amber-900">
+                            <p className="font-bold mb-1">Syarat yang diperlukan untuk {selectedService.name}:</p>
+                            <ul className="list-disc list-inside space-y-0.5">{selectedService.requirements.map((reqItem, i) => <li key={i}>{reqItem}</li>)}</ul>
+                          </div>
+
+                          <label className="border-2 border-dashed border-blue-400 hover:border-blue-600 bg-blue-50/40 rounded-2xl p-6 flex flex-col items-center justify-center cursor-pointer transition text-center">
+                            <Upload className="w-10 h-10 text-blue-600 mb-2" />
+                            <span className="font-bold text-blue-700 text-base">Ketuk / Klik di Sini untuk Pilih Foto KTP, KK & Berkas</span>
+                            <span className="text-xs text-slate-500 mt-1">Bisa memilih lebih dari 1 file sekaligus (JPG, PNG, PDF)</span>
+                            <input type="file" multiple accept=".jpg,.jpeg,.png,.pdf" onChange={handleFileUploadSim} className="hidden" />
+                          </label>
+
+                          {uploadedFiles.length > 0 && (
+                            <div className="mt-3 space-y-2">
+                              {uploadedFiles.map((f, idx) => (
+                                <div key={idx} className="flex items-center justify-between bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-xl text-sm">
+                                  <span className="font-semibold text-emerald-900 flex items-center gap-2"><FileText className="w-4 h-4 text-emerald-600" /> {f.name} ({f.size})</span>
+                                  <button type="button" onClick={() => setUploadedFiles(uploadedFiles.filter((_, i) => i !== idx))} className="text-rose-600 hover:underline text-xs font-bold">Hapus</button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="pt-4 flex flex-col sm:flex-row gap-3">
+                          <button type="submit" className="flex-1 py-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl text-lg shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 transition">
+                            <Send className="w-5 h-5" /> Kirim Permohonan Sekarang
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  )}
+
+                  {activeTab === 'warga_riwayat' && (
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-xl font-bold text-slate-900">Riwayat & Status Pengajuan Surat</h2>
+                        <button onClick={() => setActiveTab('warga_home')} className="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Buat Baru</button>
+                      </div>
+                      {myRequests.length === 0 ? (
+                        <div className="bg-white rounded-3xl p-10 text-center border border-slate-200">
+                          <FileText className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                          <p className="font-bold text-slate-700">Belum ada pengajuan surat.</p>
+                        </div>
+                      ) : (
+                        myRequests.map(req => (
+                          <div key={req.id} className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-4">
+                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                              <div>
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className="bg-blue-100 text-blue-800 font-extrabold text-xs px-2.5 py-1 rounded-lg">Antrean: {req.no_antrean}</span>
+                                  <span className="text-xs text-slate-500">{req.tanggal_pengajuan}</span>
+                                </div>
+                                <h3 className="text-lg sm:text-xl font-bold text-slate-900">{req.serviceName}</h3>
+                                {req.no_surat !== '-' && <p className="text-xs font-mono text-slate-600 mt-0.5">No. Surat: {req.no_surat}</p>}
+                              </div>
+                              <div>{renderStatusBadge(req.status)}</div>
+                            </div>
+                            {req.catatan_petugas && (
+                              <div className={`p-4 rounded-2xl text-sm ${req.status === 'PERLU_PERBAIKAN' ? 'bg-amber-50 border border-amber-300 text-amber-900' : 'bg-slate-50 border border-slate-200 text-slate-700'}`}>
+                                <p className="font-bold mb-0.5">Catatan Petugas Desa:</p>
+                                <p>{req.catatan_petugas}</p>
+                              </div>
+                            )}
+                            <div className="flex flex-wrap items-center gap-3 pt-1">
+                              {req.status === 'SELESAI' && (
+                                <button onClick={() => setPreviewRequest(req)} className="flex-1 sm:flex-none py-3 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-md transition">
+                                  <Download className="w-5 h-5" /> Cetak PDF / MS Word
+                                </button>
+                              )}
+                              {req.status === 'PERLU_PERBAIKAN' && (
+                                <button onClick={() => { setUploadedFiles([]); setReuploadModalReq(req); }} className="flex-1 sm:flex-none py-3 px-5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-md transition">
+                                  <Upload className="w-5 h-5" /> Unggah Ulang Berkas Perbaikan
+                                </button>
+                              )}
+                              <a href={`https://wa.me/${formatWaNumber(templateConfig.wa_desa)}?text=${encodeURIComponent(`Halo Admin Desa Rojopolo, saya ${req.citizenName} (NIK: ${req.citizenNik}) ingin menanyakan status pengajuan ${req.serviceName} dengan nomor antrean ${req.no_antrean}.`)}`} target="_blank" rel="noreferrer" className="py-3 px-4 bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 font-bold rounded-xl flex items-center justify-center gap-2 text-sm transition">
+                                <Phone className="w-4 h-4" /> Hubungi WA Desa
+                              </a>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {activeTab === 'warga_profil' && (
+                    <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200">
+                      <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2"><User className="w-6 h-6 text-blue-600" /> Profil Kependudukan Pemohon</h2>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                        <div className="p-4 bg-slate-50 rounded-2xl"><p className="text-slate-500 text-xs">NIK</p><p className="font-mono font-bold text-base mt-0.5">{currentCitizen.nik}</p></div>
+                        <div className="p-4 bg-slate-50 rounded-2xl"><p className="text-slate-500 text-xs">Nama Lengkap</p><p className="font-bold text-base mt-0.5">{currentCitizen.nama}</p></div>
+                        <div className="p-4 bg-slate-50 rounded-2xl"><p className="text-slate-500 text-xs">Tempat, Tanggal Lahir</p><p className="font-bold text-base mt-0.5">{currentCitizen.tempat_lahir}, {currentCitizen.tgl_lahir}</p></div>
+                        <div className="p-4 bg-slate-50 rounded-2xl"><p className="text-slate-500 text-xs">Jenis Kelamin</p><p className="font-bold text-base mt-0.5">{currentCitizen.jenis_kelamin}</p></div>
+                        <div className="p-4 bg-slate-50 rounded-2xl"><p className="text-slate-500 text-xs">Pekerjaan</p><p className="font-bold text-base mt-0.5">{currentCitizen.pekerjaan}</p></div>
+                        <div className="p-4 bg-slate-50 rounded-2xl"><p className="text-slate-500 text-xs">Nomor HP / WhatsApp</p><p className="font-bold text-base mt-0.5">{currentCitizen.no_hp}</p></div>
+                        <div className="p-4 bg-slate-50 rounded-2xl sm:col-span-2"><p className="text-slate-500 text-xs">Alamat Domisili</p><p className="font-bold text-base mt-0.5">{currentCitizen.alamat}</p></div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </main>
+
+            {reuploadModalReq && (
+              <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-lg text-slate-900">Unggah Ulang Dokumen Perbaikan</h3>
+                    <button onClick={() => setReuploadModalReq(null)} className="p-1.5 hover:bg-slate-100 rounded-lg"><X className="w-5 h-5" /></button>
+                  </div>
+                  <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl text-xs text-amber-900">
+                    <strong>Catatan Petugas:</strong> {reuploadModalReq.catatan_petugas}
+                  </div>
+                  <label className="border-2 border-dashed border-blue-400 bg-blue-50/40 rounded-2xl p-5 flex flex-col items-center justify-center cursor-pointer text-center">
+                    <Upload className="w-8 h-8 text-blue-600 mb-1" />
+                    <span className="font-bold text-blue-700 text-sm">Pilih File Dokumen Baru</span>
+                    <input type="file" multiple accept=".jpg,.jpeg,.png,.pdf" onChange={handleFileUploadSim} className="hidden" />
+                  </label>
+                  {uploadedFiles.length > 0 && (
+                    <div className="text-xs space-y-1">
+                      {uploadedFiles.map((f, i) => <div key={i} className="bg-emerald-50 text-emerald-800 px-3 py-2 rounded-lg font-semibold">✓ {f.name}</div>)}
+                    </div>
+                  )}
+                  <button onClick={() => handleReuploadSubmit(reuploadModalReq.id)} className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl">Kirim Berkas Perbaikan</button>
+                </div>
+              </div>
+            )}
+
+            <LetterPreviewModal req={previewRequest} onClose={() => setPreviewRequest(null)} />
+          </div>
+        );
+      }
+
+      // GERBANG LOGIN TERKUNCI UNTUK PETUGAS & KEPALA DESA
+      const isKades = role === 'KADES';
+      const isAuthorizedForCurrentRole = loggedOfficial && (
+        role === 'PETUGAS' || (role === 'KADES' && (loggedOfficial.role === 'KADES' || loggedOfficial.canApprove))
+      );
+
+      if (!isAuthorizedForCurrentRole) {
+        const suggestedAccounts = officials.filter(o => isKades ? (o.role === 'KADES' || o.canApprove) : true);
+        return (
+          <div className={`min-h-screen ${isKades ? 'bg-gradient-to-br from-indigo-950 via-indigo-900 to-blue-900' : 'bg-gradient-to-br from-slate-900 via-blue-950 to-slate-800'} flex items-center justify-center p-4`}>
+            {toast && (
+              <div className={`fixed top-4 right-4 z-50 px-5 py-3.5 rounded-2xl shadow-xl text-white font-medium flex items-center gap-2.5 ${toast.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'}`}>
+                <AlertCircle className="w-5 h-5 flex-shrink-0" /><span className="text-sm">{toast.message}</span>
+              </div>
+            )}
+
+            <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-white/20">
+              <div className={`${isKades ? 'bg-indigo-700' : 'bg-blue-800'} p-6 text-white text-center relative`}>
+                <button onClick={() => { setRole('LANDING'); setStaffLoginUser(''); setStaffLoginPass(''); }} className="absolute left-4 top-4 p-2 bg-white/15 hover:bg-white/25 rounded-xl transition"><ArrowLeft className="w-5 h-5" /></button>
+                <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-3"><Lock className="w-8 h-8 text-white" /></div>
+                <h2 className="text-xl sm:text-2xl font-bold">{isKades ? 'Login Portal Kepala Desa' : 'Login Portal Petugas & Admin'}</h2>
+                <p className="text-xs sm:text-sm text-blue-100 mt-1">Masukkan Username dan Password resmi perangkat Desa Rojopolo</p>
+              </div>
+
+              <form onSubmit={handleOfficialLogin} className="p-6 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Username</label>
+                  <div className="relative">
+                    <User className="w-5 h-5 text-slate-400 absolute left-3.5 top-3.5" />
+                    <input type="text" required value={staffLoginUser} onChange={e => setStaffLoginUser(e.target.value)} placeholder="Masukkan username..." className="w-full pl-11 pr-4 py-3 rounded-xl border-2 border-slate-200 focus:border-blue-600 focus:outline-none text-sm font-semibold" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Password</label>
+                  <div className="relative">
+                    <KeyRound className="w-5 h-5 text-slate-400 absolute left-3.5 top-3.5" />
+                    <input type="password" required value={staffLoginPass} onChange={e => setStaffLoginPass(e.target.value)} placeholder="Masukkan password..." className="w-full pl-11 pr-4 py-3 rounded-xl border-2 border-slate-200 focus:border-blue-600 focus:outline-none text-sm" />
+                  </div>
+                </div>
+                <button type="submit" className={`w-full py-3.5 ${isKades ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-blue-700 hover:bg-blue-800'} text-white font-bold rounded-2xl text-base shadow-lg transition flex items-center justify-center gap-2`}>
+                  <Lock className="w-4 h-4" /> Buka Kunci & Masuk Dashboard
+                </button>
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-xs text-slate-700">
+                  <p className="font-bold text-slate-900 mb-1.5 flex items-center gap-1"><Info className="w-4 h-4 text-blue-600" /> Akun Pejabat Terdaftar (Klik untuk isi):</p>
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {suggestedAccounts.map(acc => (
+                      <button type="button" key={acc.id} onClick={() => { setStaffLoginUser(acc.username); setStaffLoginPass(acc.password); }} className="w-full text-left px-3 py-2 rounded-xl bg-white hover:bg-blue-50 border border-slate-200 transition flex items-center justify-between">
+                        <div>
+                          <p className="font-bold text-slate-900">{acc.nama}</p>
+                          <p className="text-[11px] text-slate-500">{acc.jabatan}</p>
+                        </div>
+                        <span className="font-mono text-[11px] bg-slate-100 px-2 py-0.5 rounded text-slate-700">{acc.username} / {acc.password}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      }
+
+      // TAMPILAN 3 & 4: DASHBOARD PETUGAS & KEPALA DESA
+      const filteredRequests = requests.filter(r => {
+        const matchSearch = r.citizenName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          r.serviceName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          r.citizenNik.includes(searchQuery) ||
+          r.no_antrean.toLowerCase().includes(searchQuery.toLowerCase());
+        const matchStatus = filterStatus === 'ALL' || r.status === filterStatus;
+        return matchSearch && matchStatus;
+      });
+
+      return (
+        <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col lg:flex-row">
+          {toast && (
+            <div className={`fixed top-4 right-4 z-50 px-5 py-3.5 rounded-2xl shadow-xl text-white font-medium flex items-center gap-2.5 ${toast.type === 'error' ? 'bg-rose-600' : toast.type === 'info' ? 'bg-blue-700' : 'bg-emerald-600'}`}>
+              <CheckCircle className="w-5 h-5 flex-shrink-0" /><span className="text-sm">{toast.message}</span>
+            </div>
+          )}
+
+          <aside className={`w-full lg:w-72 ${isKades ? 'bg-indigo-950' : 'bg-blue-950'} text-white flex flex-col flex-shrink-0`}>
+            <div className="p-6 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white text-blue-950 font-extrabold flex items-center justify-center">{isKades ? 'KD' : 'PT'}</div>
+                <div>
+                  <h1 className="font-bold text-base leading-tight">SEDJATI ROJOPOLO</h1>
+                  <p className="text-xs text-blue-300 mt-0.5 truncate max-w-[150px]">{loggedOfficial.nama}</p>
+                </div>
+              </div>
+              <button onClick={() => { setLoggedOfficial(null); setRole('LANDING'); }} className="lg:hidden p-2 bg-white/10 rounded-lg text-xs">Keluar</button>
+            </div>
+
+            <div className="px-5 py-3 bg-black/20 border-b border-white/10 text-xs">
+              <p className="text-blue-300">Login sebagai:</p>
+              <p className="font-bold text-white truncate">{loggedOfficial.nama}</p>
+              <p className="text-[11px] text-blue-200 truncate">{loggedOfficial.jabatan}</p>
+            </div>
+
+            <nav className="p-4 flex-1 flex lg:flex-col gap-2 overflow-x-auto">
+              {isKades ? (
+                <>
+                  <button onClick={() => setActiveTab('kades_overview')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition ${activeTab === 'kades_overview' ? 'bg-indigo-600 text-white shadow-lg' : 'text-indigo-200 hover:bg-white/10'}`}>
+                    <BarChart3 className="w-5 h-5" /> Statistik & Kinerja
+                  </button>
+                  <button onClick={() => setActiveTab('kades_approval')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition justify-between ${activeTab === 'kades_approval' ? 'bg-indigo-600 text-white shadow-lg' : 'text-indigo-200 hover:bg-white/10'}`}>
+                    <span className="flex items-center gap-3"><Award className="w-5 h-5" /> Persetujuan Surat</span>
+                    {stats.menungguPersetujuan > 0 && <span className="bg-amber-400 text-slate-950 font-extrabold text-xs px-2 py-0.5 rounded-full">{stats.menungguPersetujuan}</span>}
+                  </button>
+                  <button onClick={() => setActiveTab('laporan')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition ${activeTab === 'laporan' ? 'bg-indigo-600 text-white shadow-lg' : 'text-indigo-200 hover:bg-white/10'}`}>
+                    <FileSpreadsheet className="w-5 h-5" /> Rekap Laporan Bulanan
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => setActiveTab('petugas_antrean')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition justify-between ${activeTab === 'petugas_antrean' ? 'bg-blue-600 text-white shadow-lg' : 'text-blue-200 hover:bg-white/10'}`}>
+                    <span className="flex items-center gap-3"><FileCheck className="w-5 h-5" /> Antrean & Verifikasi</span>
+                    {stats.menungguVerif > 0 && <span className="bg-amber-400 text-slate-950 font-extrabold text-xs px-2 py-0.5 rounded-full">{stats.menungguVerif}</span>}
+                  </button>
+                  <button onClick={() => setActiveTab('petugas_pejabat')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition ${activeTab === 'petugas_pejabat' ? 'bg-blue-600 text-white shadow-lg' : 'text-blue-200 hover:bg-white/10'}`}>
+                    <UserPlus className="w-5 h-5" /> Akun Pejabat Penyetuju
+                  </button>
+                  <button onClick={() => setActiveTab('petugas_layanan')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition ${activeTab === 'petugas_layanan' ? 'bg-blue-600 text-white shadow-lg' : 'text-blue-200 hover:bg-white/10'}`}>
+                    <Briefcase className="w-5 h-5" /> Kelola Jenis Layanan
+                  </button>
+                  <button onClick={() => setActiveTab('petugas_template')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition ${activeTab === 'petugas_template' ? 'bg-blue-600 text-white shadow-lg' : 'text-blue-200 hover:bg-white/10'}`}>
+                    <Settings className="w-5 h-5" /> Template & Kop Surat
+                  </button>
+                  <button onClick={() => setActiveTab('petugas_warga')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition ${activeTab === 'petugas_warga' ? 'bg-blue-600 text-white shadow-lg' : 'text-blue-200 hover:bg-white/10'}`}>
+                    <Users className="w-5 h-5" /> Data Kependudukan
+                  </button>
+                  <button onClick={() => setActiveTab('laporan')} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm whitespace-nowrap transition ${activeTab === 'laporan' ? 'bg-blue-600 text-white shadow-lg' : 'text-blue-200 hover:bg-white/10'}`}>
+                    <FileSpreadsheet className="w-5 h-5" /> Rekap Laporan
+                  </button>
+                </>
+              )}
+            </nav>
+
+            <div className="p-4 border-t border-white/10 hidden lg:block space-y-2">
+              <button onClick={() => setLoggedOfficial(null)} className="w-full py-2.5 px-4 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition">
+                <Lock className="w-3.5 h-3.5" /> Kunci & Ganti Akun
+              </button>
+              <button onClick={() => { setLoggedOfficial(null); setRole('LANDING'); }} className="w-full py-2.5 px-4 bg-rose-600/80 hover:bg-rose-600 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition">
+                <LogOut className="w-3.5 h-3.5" /> Keluar ke Beranda
+              </button>
+            </div>
+          </aside>
+
+          <main className="flex-1 p-4 sm:p-8 overflow-y-auto">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm"><p className="text-xs font-semibold text-slate-500">Total Pengajuan</p><p className="text-2xl font-extrabold text-slate-900 mt-1">{stats.total}</p></div>
+              <div className="bg-white p-4 rounded-2xl border border-blue-200 shadow-sm"><p className="text-xs font-semibold text-blue-600">Perlu Verifikasi Petugas</p><p className="text-2xl font-extrabold text-blue-700 mt-1">{stats.menungguVerif}</p></div>
+              <div className="bg-white p-4 rounded-2xl border border-indigo-200 shadow-sm"><p className="text-xs font-semibold text-indigo-600">Menunggu Persetujuan</p><p className="text-2xl font-extrabold text-indigo-700 mt-1">{stats.menungguPersetujuan}</p></div>
+              <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-sm"><p className="text-xs font-semibold text-amber-600">Revisi Berkas</p><p className="text-2xl font-extrabold text-amber-600 mt-1">{stats.perbaikan}</p></div>
+              <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm col-span-2 lg:col-span-1"><p className="text-xs font-semibold text-emerald-600">Surat Disetujui</p><p className="text-2xl font-extrabold text-emerald-700 mt-1">{stats.selesai}</p></div>
+            </div>
+
+            {(activeTab === 'petugas_antrean' || activeTab === 'kades_approval') && (
+              <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900">{isKades ? 'Persetujuan Surat Resmi Pejabat Desa' : 'Daftar Permohonan Administrasi Masuk'}</h2>
+                    <p className="text-sm text-slate-500 mt-0.5">{isKades ? 'Periksa draf surat yang telah diverifikasi petugas, lalu klik Setujui Permohonan.' : 'Gunakan tombol aksi cepat: Verifikasi/Preview, Perbaikan Berkas, atau Setujui & Buat Surat.'}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                      <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Cari nama / NIK / antrean..." className="pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-blue-600" />
+                    </div>
+                    <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+                      <option value="ALL">Semua Status</option>
+                      <option value="MENUNGGU_VERIFIKASI">Menunggu Verifikasi</option>
+                      <option value="MENUNGGU_PERSETUJUAN">Menunggu Persetujuan</option>
+                      <option value="PERLU_PERBAIKAN">Perlu Perbaikan</option>
+                      <option value="SELESAI">Disetujui / Selesai</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-slate-200">
+                  {filteredRequests.map(req => (
+                    <div key={req.id} className="p-6 hover:bg-slate-50/80 transition">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-blue-900 text-white font-bold text-xs">{req.no_antrean}</span>
+                            <span className="font-bold text-base text-slate-900">{req.serviceName}</span>
+                            {renderStatusBadge(req.status)}
+                          </div>
+                          <p className="text-sm text-slate-700">Pemohon: <strong className="text-slate-900">{req.citizenName}</strong> (NIK: <span className="font-mono">{req.citizenNik}</span>) • WA: {req.citizenPhone}</p>
+                          <p className="text-xs text-slate-500">Diajukan: {req.tanggal_pengajuan} {req.no_surat !== '-' && `• No. Surat: ${req.no_surat}`} {req.approved_by && `• Disetujui oleh: ${req.approved_by}`}</p>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {req.documents.map((doc, i) => (
+                              <div key={i} className="inline-flex items-center gap-1.5 text-xs bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg text-slate-700">
+                                <FileText className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
+                                <span className="font-medium">{doc.name} ({doc.size})</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setDocPreviewModal({ doc, citizenName: req.citizenName, serviceName: req.serviceName })}
+                                  className="ml-1 px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold flex items-center gap-1 transition"
+                                  title="Lihat Berkas"
+                                >
+                                  <Eye className="w-3 h-3" /> Lihat
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadAttachment(doc)}
+                                  className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1 transition"
+                                  title="Unduh Berkas"
+                                >
+                                  <Download className="w-3 h-3" /> Unduh
+                                </button>
+                                {!isKades && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteAttachment(req.id, i)}
+                                    className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold flex items-center gap-1 transition"
+                                    title="Hapus Berkas Lampiran"
+                                  >
+                                    <Trash2 className="w-3 h-3" /> Hapus File
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                            {req.documents.length === 0 && (
+                              <span className="text-xs italic text-slate-400">Tidak ada berkas lampiran.</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button onClick={() => setPreviewRequest(req)} className="px-4 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition">
+                            <Eye className="w-4 h-4" /> Verifikasi & Preview Surat
+                          </button>
+                          {!isKades && req.status !== 'SELESAI' && (
+                            <button onClick={() => { setActionModal({ type: 'REVISI', req }); setNoteInput(req.catatan_petugas || ''); }} className="px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition">
+                              <AlertCircle className="w-4 h-4" /> Perbaikan
+                            </button>
+                          )}
+                          {!isKades && (req.status === 'MENUNGGU_VERIFIKASI' || req.status === 'PERLU_PERBAIKAN') && (
+                            <button onClick={() => handlePetugasApprove(req)} className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition">
+                              <CheckCircle className="w-4 h-4" /> Verifikasi & Buat Surat
+                            </button>
+                          )}
+                          {!isKades && loggedOfficial.canApprove && req.status === 'MENUNGGU_PERSETUJUAN' && (
+                            <button onClick={() => handleOfficialFinalApprove(req)} className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition">
+                              <Award className="w-4 h-4" /> Setujui Surat Ini
+                            </button>
+                          )}
+                          {isKades && req.status !== 'SELESAI' && req.status !== 'DITOLAK' && (
+                            <>
+                              <button onClick={() => handleOfficialFinalApprove(req)} className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition">
+                                <CheckCircle className="w-4 h-4" /> Setujui Permohonan
+                              </button>
+                              <button onClick={() => { setActionModal({ type: 'TOLAK', req }); setNoteInput(''); }} className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition">
+                                <XCircle className="w-4 h-4" /> Tolak
+                              </button>
+                            </>
+                          )}
+                          {req.status === 'SELESAI' && (
+                            <button onClick={() => setPreviewRequest(req)} className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition">
+                              <Printer className="w-4 h-4" /> Cetak PDF / Word
+                            </button>
+                          )}
+                          {!isKades && (
+                            <button
+                              onClick={() => setActionModal({ type: 'HAPUS', req })}
+                              className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition"
+                              title="Hapus Data Pengajuan"
+                            >
+                              <Trash2 className="w-4 h-4" /> Hapus Data
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'kades_overview' && (
+              <div className="space-y-6">
+                <div className="bg-gradient-to-r from-indigo-900 to-blue-800 rounded-3xl p-6 sm:p-8 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <span className="text-xs uppercase tracking-wider bg-white/15 px-3 py-1 rounded-full">Dashboard Persetujuan Pimpinan</span>
+                    <h2 className="text-2xl sm:text-3xl font-bold mt-2">Selamat Datang, {loggedOfficial.nama}</h2>
+                    <p className="text-indigo-200 text-sm mt-1">{loggedOfficial.jabatan} — Desa Rojopolo, Kec. Jatiroto</p>
+                  </div>
+                  <button onClick={() => setActiveTab('kades_approval')} className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-5 py-3.5 rounded-2xl shadow-lg flex items-center gap-2 text-sm transition">
+                    <Award className="w-5 h-5" /> {stats.menungguPersetujuan} Surat Menunggu Persetujuan
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
+                    <h3 className="font-bold text-lg text-slate-900 mb-4 flex items-center gap-2"><BarChart3 className="w-5 h-5 text-indigo-600" /> Grafik Pengajuan Berdasarkan Jenis Layanan</h3>
+                    <div className="space-y-3">
+                      {Object.entries(stats.byService).map(([srvName, count]) => {
+                        const pct = Math.round((count / (stats.total || 1)) * 100);
+                        return (
+                          <div key={srvName}>
+                            <div className="flex justify-between text-sm font-semibold mb-1"><span className="text-slate-700">{srvName}</span><span className="text-indigo-700">{count} Surat ({pct}%)</span></div>
+                            <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-indigo-600 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} /></div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
+                    <h3 className="font-bold text-lg text-slate-900 mb-4 flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-emerald-600" /> Pemantauan Kinerja Petugas Pelayanan</h3>
+                    <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                      {officials.map((off) => {
+                        const handledCount = requests.filter(
+                          (r) =>
+                            (r.petugas_verifikator && r.petugas_verifikator.includes(off.nama)) ||
+                            r.approved_by === off.nama
+                        ).length;
+                        return (
+                          <div key={off.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                            <div>
+                              <p className="font-bold text-slate-900">{off.nama}</p>
+                              <p className="text-xs text-slate-500">{off.jabatan}</p>
+                            </div>
+                            <div className="text-right">
+                              <span className={`inline-block px-3 py-1 rounded-full font-bold text-xs ${handledCount > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
+                                {handledCount > 0 ? `Aktif (${handledCount} Berkas)` : 'Siaga Layanan'}
+                              </span>
+                              <p className="text-xs text-slate-500 mt-1">Username: {off.username}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'petugas_pejabat' && (
+              <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="p-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900">Manajemen Akun Petugas & Pejabat Penyetuju</h2>
+                    <p className="text-sm text-slate-500">Tambahkan akun perangkat desa yang memiliki wewenang untuk masuk dan menyetujui permohonan surat.</p>
+                  </div>
+                  <button onClick={() => setOfficialModal({ mode: 'ADD', data: { id: `off-${Date.now()}`, username: '', password: '', nama: '', jabatan: 'Kasi Pemerintahan', nip: '', role: 'KADES', canApprove: true } })} className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-xl flex items-center gap-2 text-sm shadow">
+                    <UserPlus className="w-4 h-4" /> Tambah Akun Pejabat
+                  </button>
+                </div>
+                <div className="divide-y divide-slate-200">
+                  {officials.map(off => (
+                    <div key={off.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-bold text-slate-900 text-base">{off.nama}</h3>
+                          <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${off.role === 'KADES' ? 'bg-indigo-100 text-indigo-800' : 'bg-blue-100 text-blue-800'}`}>{off.role === 'KADES' ? 'Akses Portal Kades & Persetujuan' : 'Akses Portal Petugas / Admin'}</span>
+                          {off.canApprove && <span className="text-xs font-semibold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full flex items-center gap-1"><CheckCircle className="w-3 h-3" /> Berwenang Menyetujui</span>}
+                        </div>
+                        <p className="text-xs text-slate-600">Jabatan: <strong>{off.jabatan}</strong> {off.nip && `• NIP: ${off.nip}`}</p>
+                        <p className="text-xs font-mono text-slate-500">Username: <span className="font-bold text-slate-800">{off.username}</span> • Password: <span className="font-bold text-slate-800">{off.password}</span></p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => setOfficialModal({ mode: 'EDIT', data: { ...off } })} className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-700 font-semibold text-xs flex items-center gap-1"><Edit className="w-3.5 h-3.5" /> Ubah</button>
+                        {officials.length > 1 && (
+                          <button onClick={() => { const next = officials.filter(item => item.id !== off.id); setOfficials(next); syncToGAS({ officials: next }); showToast(`Akun "${off.nama}" berhasil dihapus.`, 'info'); }} className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Hapus</button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'petugas_layanan' && (
+              <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="p-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900">Manajemen Jenis Layanan Administrasi Desa</h2>
+                    <p className="text-sm text-slate-500">Tambah, ubah, atau hapus jenis surat serta persyaratan dokumennya sesuai kebutuhan Desa Rojopolo.</p>
+                  </div>
+                  <button
+                    onClick={() => setServiceModal({
+                      mode: 'ADD',
+                      data: { id: `srv-${Date.now()}`, code: '470', name: '', desc: '', requirements: ['KTP Pemohon', 'Kartu Keluarga (KK)'], fields: [{ name: 'keperluan', label: 'Keperluan Surat', type: 'text', placeholder: 'Isi keperluan' }] }
+                    })}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-xl flex items-center gap-2 text-sm shadow"
+                  >
+                    <Plus className="w-4 h-4" /> Tambah Layanan Baru
+                  </button>
+                </div>
+
+                <div className="divide-y divide-slate-200">
+                  {services.map((srv, idx) => (
+                    <div key={srv.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50">
+                      <div>
+                        <div className="flex items-center gap-2"><span className="text-xs font-bold bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded">#{idx + 1} • Kode {srv.code}</span><h3 className="font-bold text-slate-900">{srv.name}</h3></div>
+                        <p className="text-xs text-slate-500 mt-1">{srv.desc}</p>
+                        {srv.requirements && srv.requirements.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            <span className="text-[11px] font-semibold text-slate-500">Syarat:</span>
+                            {srv.requirements.map((rItem, rIdx) => (
+                              <span key={rIdx} className="text-[11px] bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 rounded-md">
+                                {rItem}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => setServiceModal({ mode: 'EDIT', data: { ...srv, requirements: [...(srv.requirements || [])] } })} className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-700 font-semibold text-xs flex items-center gap-1"><Edit className="w-3.5 h-3.5" /> Ubah</button>
+                        <button onClick={() => { const next = services.filter(s => s.id !== srv.id); setServices(next); syncToGAS({ services: next }); showToast(`Layanan "${srv.name}" dihapus.`, 'info'); }} className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Hapus</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'petugas_template' && (
+              <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 sm:p-8 max-w-3xl">
+                <h2 className="text-xl font-bold text-slate-900 mb-1">Pengaturan Template & Kop Surat Resmi</h2>
+                <p className="text-sm text-slate-500 mb-6">Perubahan di sini akan otomatis diterapkan pada seluruh surat PDF yang dicetak oleh sistem.</p>
+                <div className="space-y-4">
+                  {/* Menu Ganti Logo Kop Surat */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                    <label className="block text-xs font-bold text-slate-700 mb-2">Ganti Logo Kop Surat</label>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                      <div className="w-20 h-24 rounded-xl bg-white border border-slate-300 flex items-center justify-center p-2 flex-shrink-0">
+                        {templateConfig.logo_url ? (
+                          <img src={templateConfig.logo_url} alt="Preview Logo Kop" className="w-full h-full object-contain" />
+                        ) : (
+                          <svg viewBox="0 0 100 120" className="w-full h-full">
+                            <path d="M50 5 L90 25 L90 70 C90 95 50 115 50 115 C50 115 10 95 10 70 L10 25 Z" fill="#1e3a8a" stroke="#0f172a" strokeWidth="4"/>
+                            <path d="M50 15 L80 30 L80 68 C80 88 50 104 50 104 C50 104 20 88 20 68 L20 30 Z" fill="#ffffff"/>
+                            <polygon points="50,25 56,42 74,42 60,53 65,70 50,59 35,70 40,53 26,42 44,42" fill="#eab308"/>
+                            <path d="M30 82 Q50 72 70 82 L65 92 Q50 84 35 92 Z" fill="#15803d"/>
+                          </svg>
+                        )}
+                      </div>
+                      <div className="flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs cursor-pointer inline-flex items-center gap-1.5 shadow">
+                            <Upload className="w-4 h-4" /> Unggah Logo Baru (PNG / JPG)
+                            <input
+                              type="file"
+                              accept=".png,.jpg,.jpeg"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files && e.target.files[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = (ev) => {
+                                  const nextCfg = { ...templateConfig, logo_url: ev.target.result };
+                                  setTemplateConfig(nextCfg);
+                                  syncToGAS({ templateConfig: nextCfg });
+                                  showToast('Logo kop surat berhasil diperbarui!');
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                            />
+                          </label>
+                          {templateConfig.logo_url && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextCfg = { ...templateConfig, logo_url: '' };
+                                setTemplateConfig(nextCfg);
+                                syncToGAS({ templateConfig: nextCfg });
+                                showToast('Logo kop surat dikembalikan ke logo bawaan.', 'info');
+                              }}
+                              className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs"
+                            >
+                              Gunakan Logo Bawaan
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500">Disarankan gambar berformat PNG transparan atau JPG resolusi jelas agar hasil cetak PDF tajam.</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">Nama Desa</label><input type="text" value={templateConfig.desa} onChange={e => setTemplateConfig({ ...templateConfig, desa: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">Kode Registrasi Surat Desa</label><input type="text" value={templateConfig.kode_desa} onChange={e => setTemplateConfig({ ...templateConfig, kode_desa: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono" /></div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">Alamat Kantor Desa (Kop Surat)</label><input type="text" value={templateConfig.alamat_kantor} onChange={e => setTemplateConfig({ ...templateConfig, alamat_kantor: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Nomor WhatsApp Layanan Desa (Terhubung ke Portal Warga)</label>
+                      <input
+                        type="tel"
+                        value={templateConfig.wa_desa || ''}
+                        onChange={e => setTemplateConfig({ ...templateConfig, wa_desa: e.target.value })}
+                        placeholder="Contoh: 081234567890"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">Nama Kepala Desa Penandatangan</label><input type="text" value={templateConfig.nama_kades} onChange={e => setTemplateConfig({ ...templateConfig, nama_kades: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" /></div>
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">NIP Kepala Desa</label><input type="text" value={templateConfig.nip_kades} onChange={e => setTemplateConfig({ ...templateConfig, nip_kades: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono" /></div>
+                  </div>
+                  <div><label className="block text-xs font-bold text-slate-700 mb-1">Paragraf Pembuka Surat</label><textarea rows={2} value={templateConfig.pembuka_surat} onChange={e => setTemplateConfig({ ...templateConfig, pembuka_surat: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
+                  <div><label className="block text-xs font-bold text-slate-700 mb-1">Paragraf Penutup Surat</label><textarea rows={2} value={templateConfig.penutup_surat} onChange={e => setTemplateConfig({ ...templateConfig, penutup_surat: e.target.value })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
+                  <button onClick={() => { syncToGAS({ templateConfig }); showToast('Pengaturan template surat resmi berhasil disimpan!'); }} className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm shadow">Simpan Perubahan Template</button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'petugas_warga' && (
+              <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="p-6 border-b border-slate-200">
+                  <h2 className="text-xl font-bold text-slate-900">Database Penduduk Pengguna Layanan ({citizens.length} Warga)</h2>
+                  <p className="text-sm text-slate-500">Data identitas warga yang otomatis terhubung dengan formulir pengajuan surat.</p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                      <tr><th className="py-3.5 px-5">NIK</th><th className="py-3.5 px-5">Nama Lengkap</th><th className="py-3.5 px-5">TTL</th><th className="py-3.5 px-5">Pekerjaan</th><th className="py-3.5 px-5">Alamat</th><th className="py-3.5 px-5">No. HP</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {citizens.map(c => (
+                        <tr key={c.nik} className="hover:bg-slate-50">
+                          <td className="py-3.5 px-5 font-mono font-semibold">{c.nik}</td>
+                          <td className="py-3.5 px-5 font-bold text-slate-900">{c.nama}</td>
+                          <td className="py-3.5 px-5">{c.tempat_lahir}, {c.tgl_lahir}</td>
+                          <td className="py-3.5 px-5">{c.pekerjaan}</td>
+                          <td className="py-3.5 px-5">{c.alamat}</td>
+                          <td className="py-3.5 px-5">{c.no_hp}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'laporan' && (
+              <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 sm:p-8 space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900">Rekapitulasi Laporan Pelayanan Desa Rojopolo</h2>
+                    <p className="text-sm text-slate-500">Periode Desember 2026 • Terintegrasi Otomatis dari Database Pengajuan</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2.5">
+                    <button onClick={handleExportExcel} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm flex items-center gap-2 shadow"><FileSpreadsheet className="w-4 h-4" /> Unduh Excel (.CSV)</button>
+                    <button onClick={() => window.print()} className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm flex items-center gap-2 shadow"><Printer className="w-4 h-4" /> Cetak / Simpan PDF</button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm border border-slate-200">
+                    <thead className="bg-blue-950 text-white">
+                      <tr><th className="py-3 px-4">No. Antrean</th><th className="py-3 px-4">Nomor Surat Resmi</th><th className="py-3 px-4">Tanggal</th><th className="py-3 px-4">Pemohon</th><th className="py-3 px-4">Jenis Layanan</th><th className="py-3 px-4">Status</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {requests.map(r => (
+                        <tr key={r.id}>
+                          <td className="py-3 px-4 font-bold">{r.no_antrean}</td>
+                          <td className="py-3 px-4 font-mono text-xs">{r.no_surat}</td>
+                          <td className="py-3 px-4 text-xs">{r.tanggal_pengajuan}</td>
+                          <td className="py-3 px-4 font-semibold">{r.citizenName}</td>
+                          <td className="py-3 px-4">{r.serviceName}</td>
+                          <td className="py-3 px-4">{renderStatusBadge(r.status)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </main>
+
+          {actionModal && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                <h3 className="font-bold text-lg text-slate-900">
+                  {actionModal.type === 'REVISI'
+                    ? 'Kirim Catatan Perbaikan Berkas'
+                    : actionModal.type === 'HAPUS'
+                    ? 'Hapus Data Permohonan Masuk'
+                    : 'Tolak Permohonan Surat'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Pemohon: <strong>{actionModal.req.citizenName}</strong> ({actionModal.req.serviceName})
+                </p>
+                {actionModal.type === 'HAPUS' ? (
+                  <p className="text-sm text-slate-700 bg-rose-50 border border-rose-200 p-3.5 rounded-2xl">
+                    Apakah Anda yakin ingin menghapus data pengajuan nomor antrean <strong>{actionModal.req.no_antrean}</strong> beserta seluruh lampirannya secara permanen?
+                  </p>
+                ) : (
+                  <textarea
+                    rows={4}
+                    value={noteInput}
+                    onChange={e => setNoteInput(e.target.value)}
+                    placeholder={actionModal.type === 'REVISI' ? 'Contoh: Foto KK buram, mohon unggah ulang foto KK yang jelas...' : 'Tuliskan alasan penolakan permohonan...'}
+                    className="w-full p-3.5 rounded-2xl border border-slate-300 text-sm focus:outline-none focus:border-blue-600"
+                  />
+                )}
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setActionModal(null)} className="px-4 py-2.5 rounded-xl bg-slate-100 font-semibold text-sm">Batal</button>
+                  <button
+                    onClick={() => {
+                      if (actionModal.type === 'REVISI') handlePetugasRevision();
+                      else if (actionModal.type === 'HAPUS') handleDeleteRequest(actionModal.req.id);
+                      else handleRejectRequest();
+                    }}
+                    className={`px-5 py-2.5 rounded-xl text-white font-bold text-sm ${actionModal.type === 'REVISI' ? 'bg-amber-500 hover:bg-amber-600' : 'bg-rose-600 hover:bg-rose-700'}`}
+                  >
+                    {actionModal.type === 'HAPUS' ? 'Ya, Hapus Permanen' : 'Kirim Sekarang'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {serviceModal && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+              <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 my-auto">
+                <h3 className="font-bold text-lg text-slate-900">{serviceModal.mode === 'ADD' ? 'Tambah Jenis Layanan Baru' : 'Ubah Jenis Layanan'}</h3>
+                <div className="space-y-3">
+                  <div><label className="block text-xs font-bold text-slate-700 mb-1">Kode Klasifikasi Surat</label><input type="text" value={serviceModal.data.code} onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, code: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono" /></div>
+                  <div><label className="block text-xs font-bold text-slate-700 mb-1">Nama Layanan / Surat</label><input type="text" value={serviceModal.data.name} onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, name: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" placeholder="Contoh: Surat Keterangan Izin Keramaian" /></div>
+                  <div><label className="block text-xs font-bold text-slate-700 mb-1">Deskripsi Singkat</label><textarea rows={2} value={serviceModal.data.desc} onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, desc: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700">Daftar Persyaratan Dokumen</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setServiceModal({
+                            ...serviceModal,
+                            data: {
+                              ...serviceModal.data,
+                              requirements: [...(serviceModal.data.requirements || []), '']
+                            }
+                          })
+                        }
+                        className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Tambah Syarat
+                      </button>
+                    </div>
+                    <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                      {(serviceModal.data.requirements || []).map((reqItem, rIdx) => (
+                        <div key={rIdx} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={reqItem}
+                            placeholder={`Persyaratan #${rIdx + 1} (contoh: Fotokopi KTP)`}
+                            onChange={(e) => {
+                              const updated = [...serviceModal.data.requirements];
+                              updated[rIdx] = e.target.value;
+                              setServiceModal({
+                                ...serviceModal,
+                                data: { ...serviceModal.data, requirements: updated }
+                              });
+                            }}
+                            className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = serviceModal.data.requirements.filter((_, i) => i !== rIdx);
+                              setServiceModal({
+                                ...serviceModal,
+                                data: { ...serviceModal.data, requirements: updated }
+                              });
+                            }}
+                            className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600"
+                            title="Hapus syarat"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                      {(!serviceModal.data.requirements || serviceModal.data.requirements.length === 0) && (
+                        <p className="text-xs text-slate-400 italic">Belum ada daftar persyaratan. Klik "+ Tambah Syarat".</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button onClick={() => setServiceModal(null)} className="px-4 py-2.5 rounded-xl bg-slate-100 font-semibold text-sm">Batal</button>
+                  <button onClick={() => {
+                    if (!serviceModal.data.name.trim()) return;
+                    const cleanedData = {
+                      ...serviceModal.data,
+                      requirements: (serviceModal.data.requirements || []).map(r => r.trim()).filter(Boolean)
+                    };
+                    let nextServices;
+                    if (serviceModal.mode === 'ADD') { nextServices = [...services, cleanedData]; showToast('Layanan baru berhasil ditambahkan!'); }
+                    else { nextServices = services.map(s => s.id === cleanedData.id ? cleanedData : s); showToast('Perubahan layanan disimpan!'); }
+                    setServices(nextServices);
+                    syncToGAS({ services: nextServices });
+                    setServiceModal(null);
+                  }} className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">Simpan Layanan</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Modal Lihat & Download Berkas Lampiran Pemohon */}
+          {docPreviewModal && (
+            <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-3xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+                <div className="bg-blue-900 text-white px-6 py-4 flex items-center justify-between">
+                  <div>
+                    <h3 className="font-bold text-base sm:text-lg">{docPreviewModal.doc.name}</h3>
+                    <p className="text-xs text-blue-200">
+                      Pemohon: {docPreviewModal.citizenName} • {docPreviewModal.serviceName} ({docPreviewModal.doc.size})
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleDownloadAttachment(docPreviewModal.doc)}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow"
+                    >
+                      <Download className="w-4 h-4" /> Unduh Berkas
+                    </button>
+                    <button
+                      onClick={() => setDocPreviewModal(null)}
+                      className="p-2 hover:bg-blue-800 rounded-xl transition"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="p-6 bg-slate-100 flex-1 overflow-auto flex items-center justify-center min-h-[320px]">
+                  {docPreviewModal.doc.dataUrl ? (
+                    docPreviewModal.doc.dataUrl.startsWith('data:application/pdf') ? (
+                      <iframe
+                        src={docPreviewModal.doc.dataUrl}
+                        title={docPreviewModal.doc.name}
+                        className="w-full h-[65vh] rounded-xl border border-slate-300 bg-white"
+                      />
+                    ) : (
+                      <img
+                        src={docPreviewModal.doc.dataUrl}
+                        alt={docPreviewModal.doc.name}
+                        className="max-w-full max-h-[65vh] object-contain rounded-xl shadow-md bg-white"
+                      />
+                    )
+                  ) : (
+                    <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center max-w-md space-y-3 shadow-sm">
+                      <div className="w-16 h-16 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mx-auto">
+                        <FileText className="w-8 h-8" />
+                      </div>
+                      <h4 className="font-bold text-slate-900 text-base">{docPreviewModal.doc.name}</h4>
+                      <p className="text-xs text-slate-500 leading-relaxed">
+                        Ini adalah berkas contoh bawaan simulasi ({docPreviewModal.doc.size}). Untuk berkas baru yang diunggah pemohon (JPG/PNG/PDF), pratinjau gambar atau PDF asli akan tampil langsung di area ini.
+                      </p>
+                      <button
+                        onClick={() => handleDownloadAttachment(docPreviewModal.doc)}
+                        className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center gap-1.5"
+                      >
+                        <Download className="w-4 h-4" /> Unduh Salinan Berkas
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {officialModal && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                <h3 className="font-bold text-lg text-slate-900">{officialModal.mode === 'ADD' ? 'Tambah Akun Pejabat Penyetuju' : 'Ubah Akun Pejabat'}</h3>
+                <div className="space-y-3">
+                  <div><label className="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap & Gelar *</label><input type="text" value={officialModal.data.nama} onChange={e => setOfficialModal({ ...officialModal, data: { ...officialModal.data, nama: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" placeholder="Contoh: Drs. Ahmad Subagyo" /></div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">Jabatan *</label><input type="text" value={officialModal.data.jabatan} onChange={e => setOfficialModal({ ...officialModal, data: { ...officialModal.data, jabatan: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" placeholder="Sekretaris Desa / Kasi" /></div>
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">NIP (Opsional)</label><input type="text" value={officialModal.data.nip} onChange={e => setOfficialModal({ ...officialModal, data: { ...officialModal.data, nip: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono" placeholder="1980..." /></div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">Username Login *</label><input type="text" value={officialModal.data.username} onChange={e => setOfficialModal({ ...officialModal, data: { ...officialModal.data, username: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono" placeholder="username" /></div>
+                    <div><label className="block text-xs font-bold text-slate-700 mb-1">Password Login *</label><input type="text" value={officialModal.data.password} onChange={e => setOfficialModal({ ...officialModal, data: { ...officialModal.data, password: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono" placeholder="password" /></div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Portal Akses Utama</label>
+                    <select value={officialModal.data.role} onChange={e => setOfficialModal({ ...officialModal, data: { ...officialModal.data, role: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">
+                      <option value="KADES">Portal Kepala Desa / Persetujuan Pimpinan</option>
+                      <option value="PETUGAS">Portal Petugas / Admin Desa</option>
+                    </select>
+                  </div>
+                  <label className="flex items-center gap-2.5 pt-1 cursor-pointer">
+                    <input type="checkbox" checked={officialModal.data.canApprove} onChange={e => setOfficialModal({ ...officialModal, data: { ...officialModal.data, canApprove: e.target.checked } })} className="w-4 h-4 rounded text-blue-600" />
+                    <span className="text-xs font-bold text-slate-700">Izinkan akun ini menyetujui surat (Atas Nama Kepala Desa)</span>
+                  </label>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button onClick={() => setOfficialModal(null)} className="px-4 py-2.5 rounded-xl bg-slate-100 font-semibold text-sm">Batal</button>
+                  <button onClick={() => {
+                    if (!officialModal.data.nama.trim() || !officialModal.data.username.trim() || !officialModal.data.password.trim()) {
+                      showToast('Nama, Username, dan Password wajib diisi!', 'error');
+                      return;
+                    }
+                    let nextOfficials;
+                    if (officialModal.mode === 'ADD') { nextOfficials = [...officials, officialModal.data]; showToast('Akun pejabat penyetuju berhasil ditambahkan!'); }
+                    else { nextOfficials = officials.map(o => o.id === officialModal.data.id ? officialModal.data : o); showToast('Data akun pejabat berhasil diperbarui!'); }
+                    setOfficials(nextOfficials);
+                    syncToGAS({ officials: nextOfficials });
+                    setOfficialModal(null);
+                  }} className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">Simpan Akun</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <LetterPreviewModal req={previewRequest} onClose={() => setPreviewRequest(null)} />
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
