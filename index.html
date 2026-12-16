@@ -54,20 +54,18 @@
 <body class="bg-slate-50 text-slate-800 antialiased">
   <div id="root"></div>
 
-  <!-- Firebase SDK Module -->
+  <!-- Firebase SDK Module (v11.6.1) -->
   <script type="module">
     import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-    // Ekspos modul Firebase ke window agar dapat diakses oleh komponen React
     window.FirebaseSDK = {
       initializeApp,
       getApps,
       deleteApp,
       getAuth,
       signInAnonymously,
-      signInWithCustomToken,
       onAuthStateChanged,
       getFirestore,
       doc,
@@ -80,6 +78,19 @@
 
   <script type="text/babel">
     const { useState, useEffect, useMemo, useRef } = React;
+
+    // ============================================================================
+    // KONFIGURASI FIREBASE SEJATI ROJOPOLO (GITHUB HOSTING)
+    // ============================================================================
+    const EMBEDDED_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyC5DpDWyMyPbqrFXiaPEpAQ-wGYxOD2tU4",
+      authDomain: "sejati-rojopolo.firebaseapp.com",
+      databaseURL: "https://sejati-rojopolo-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "sejati-rojopolo",
+      storageBucket: "sejati-rojopolo.firebasestorage.app",
+      messagingSenderId: "898434438769",
+      appId: "1:898434438769:web:e9d7f4bab04092c941edd0"
+    };
 
     // ============================================================================
     // KOMPONEN IKON DINAMIS LUCIDE
@@ -197,7 +208,6 @@
       penutup_surat: 'Demikian surat keterangan ini dibuat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya.'
     };
 
-    // Helper Format Tanggal DD-MM-YYYY (Contoh: 15-12-2026)
     const formatDateFullYear = (dateObj = new Date()) => {
       const dd = String(dateObj.getDate()).padStart(2, '0');
       const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -205,7 +215,6 @@
       return `${dd}-${mm}-${yyyy}`;
     };
 
-    // Helper Normalisasi Nomor WA ke format 628...
     const formatWaNumber = (phone) => {
       if (!phone) return '6281234567890';
       let cleaned = phone.replace(/\D/g, '');
@@ -215,64 +224,76 @@
     };
 
     // ============================================================================
-    // KOMPONEN UTAMA APLIKASI SEDJATI ROJOPOLO
+    // KOMPONEN UTAMA APLIKASI SEDJATI ROJOPOLO (GITHUB + FIREBASE REALTIME)
     // ============================================================================
     function App() {
       const [role, setRole] = useState('LANDING');
       const [activeTab, setActiveTab] = useState('home');
 
-      // State Database Utama
-      const [services, setServices] = useState(INITIAL_SERVICES);
-      const [officials, setOfficials] = useState(INITIAL_OFFICIALS);
-      const [citizens, setCitizens] = useState(INITIAL_CITIZENS);
-      const [requests, setRequests] = useState(INITIAL_REQUESTS);
-      const [templateConfig, setTemplateConfig] = useState(DEFAULT_TEMPLATE_CONFIG);
+      // State Database Utama (Dimuat dari localStorage cache lalu disinkronkan real-time via Firestore)
+      const [services, setServices] = useState(() => {
+        try {
+          const cached = localStorage.getItem('sedjati_github_services');
+          return cached ? JSON.parse(cached) : INITIAL_SERVICES;
+        } catch (e) { return INITIAL_SERVICES; }
+      });
 
-      // State Koneksi Firebase Cloud Firestore
-      const [fbStatus, setFbStatus] = useState('CONNECTING'); // 'CONNECTING' | 'CONNECTED' | 'NO_CONFIG' | 'ERROR'
+      const [officials, setOfficials] = useState(() => {
+        try {
+          const cached = localStorage.getItem('sedjati_github_officials');
+          return cached ? JSON.parse(cached) : INITIAL_OFFICIALS;
+        } catch (e) { return INITIAL_OFFICIALS; }
+      });
+
+      const [citizens, setCitizens] = useState(() => {
+        try {
+          const cached = localStorage.getItem('sedjati_github_citizens');
+          return cached ? JSON.parse(cached) : INITIAL_CITIZENS;
+        } catch (e) { return INITIAL_CITIZENS; }
+      });
+
+      const [requests, setRequests] = useState(() => {
+        try {
+          const cached = localStorage.getItem('sedjati_github_requests');
+          return cached ? JSON.parse(cached) : INITIAL_REQUESTS;
+        } catch (e) { return INITIAL_REQUESTS; }
+      });
+
+      const [templateConfig, setTemplateConfig] = useState(() => {
+        try {
+          const cached = localStorage.getItem('sedjati_github_template');
+          return cached ? JSON.parse(cached) : DEFAULT_TEMPLATE_CONFIG;
+        } catch (e) { return DEFAULT_TEMPLATE_CONFIG; }
+      });
+
+      // State Koneksi Firebase
+      const [fbStatus, setFbStatus] = useState('CONNECTING'); // 'CONNECTING' | 'CONNECTED' | 'ERROR'
       const [fbUser, setFbUser] = useState(null);
       const [fbDb, setFbDb] = useState(null);
-      const [fbAppId, setFbAppId] = useState('sedjati-rojopolo-app');
-      const [savedFbConfig, setSavedFbConfig] = useState(() => {
+      const [activeFbConfig, setActiveFbConfig] = useState(() => {
         try {
-          const cached = localStorage.getItem('sedjati_fb_config_once');
-          return cached ? JSON.parse(cached) : null;
+          const customSaved = localStorage.getItem('sedjati_github_fb_config');
+          return customSaved ? JSON.parse(customSaved) : EMBEDDED_FIREBASE_CONFIG;
         } catch (e) {
-          return null;
+          return EMBEDDED_FIREBASE_CONFIG;
         }
       });
-      const [customFbConfigText, setCustomFbConfigText] = useState('');
+      const [fbAppId, setFbAppId] = useState(activeFbConfig.projectId || 'sejati-rojopolo');
+      const [customFbConfigText, setCustomFbConfigText] = useState(JSON.stringify(activeFbConfig, null, 2));
       const [showFbSetupModal, setShowFbSetupModal] = useState(false);
       const [isSyncing, setIsSyncing] = useState(false);
       const [syncErrorMsg, setSyncErrorMsg] = useState('');
 
-      // Ref untuk menjaga state terbaru agar penyimpanan tidak pernah tertinggal (stale closure)
-      const latestStateRef = useRef({
-        services: INITIAL_SERVICES,
-        officials: INITIAL_OFFICIALS,
-        citizens: INITIAL_CITIZENS,
-        requests: INITIAL_REQUESTS,
-        templateConfig: DEFAULT_TEMPLATE_CONFIG,
-        fbConfig: null
-      });
-
+      const latestStateRef = useRef({ services, officials, citizens, requests, templateConfig });
       useEffect(() => {
-        latestStateRef.current = {
-          services,
-          officials,
-          citizens,
-          requests,
-          templateConfig,
-          fbConfig: savedFbConfig
-        };
-      }, [services, officials, citizens, requests, templateConfig, savedFbConfig]);
+        latestStateRef.current = { services, officials, citizens, requests, templateConfig };
+      }, [services, officials, citizens, requests, templateConfig]);
 
-      // State Login Pejabat
+      // State Login Pejabat & Warga
       const [loggedOfficial, setLoggedOfficial] = useState(null);
       const [staffLoginUser, setStaffLoginUser] = useState('');
       const [staffLoginPass, setStaffLoginPass] = useState('');
 
-      // State Login & Form Warga
       const [currentCitizen, setCurrentCitizen] = useState(null);
       const [authMode, setAuthMode] = useState('LOGIN');
       const [loginNik, setLoginNik] = useState('');
@@ -303,178 +324,78 @@
 
       const showToast = (message, type = 'success') => {
         setToast({ message, type });
-        setTimeout(() => setToast(null), 4000);
+        setTimeout(() => setToast(null), 4500);
       };
 
       // ============================================================================
-      // MEMUAT DATA PERSISTEN DARI GOOGLE APPS SCRIPT / CLOUD SAAT DIBUKA
+      // INISIALISASI FIREBASE & ANONYMOUS AUTHENTICATION
       // ============================================================================
-      useEffect(() => {
-        // Muat cadangan lokal terlebih dahulu jika tersedia
+      const connectToFirebase = async (cfgObj) => {
+        if (!window.FirebaseSDK) return;
         try {
-          const localBackup = localStorage.getItem('sedjati_rojopolo_backup');
-          if (localBackup) {
-            const parsedLocal = JSON.parse(localBackup);
-            if (parsedLocal.services) setServices(parsedLocal.services);
-            if (parsedLocal.officials) setOfficials(parsedLocal.officials);
-            if (parsedLocal.citizens) setCitizens(parsedLocal.citizens);
-            if (parsedLocal.requests) setRequests(parsedLocal.requests);
-            if (parsedLocal.templateConfig) setTemplateConfig(parsedLocal.templateConfig);
-          }
-        } catch (e) {}
+          setFbStatus('CONNECTING');
+          setSyncErrorMsg('');
+          const { initializeApp, getApps, deleteApp, getAuth, signInAnonymously, getFirestore } = window.FirebaseSDK;
 
-        if (window.google && window.google.script && window.google.script.run) {
-          window.google.script.run
-            .withSuccessHandler((savedData) => {
-              if (savedData) {
-                if (savedData.services) setServices(savedData.services);
-                if (savedData.officials) setOfficials(savedData.officials);
-                if (savedData.citizens) setCitizens(savedData.citizens);
-                if (savedData.requests) setRequests(savedData.requests);
-                if (savedData.templateConfig) setTemplateConfig(savedData.templateConfig);
-                if (savedData.fbConfig) {
-                  setSavedFbConfig(savedData.fbConfig);
-                  try {
-                    localStorage.setItem('sedjati_fb_config_once', JSON.stringify(savedData.fbConfig));
-                  } catch (e) {}
-                  initFirebaseConnection(savedData.fbConfig, false);
-                }
-              }
-            })
-            .withFailureHandler((err) => {
-              console.error('Gagal memuat data GAS:', err);
-            })
-            .getAppData();
-        }
-      }, []);
+          const currentProjectId = cfgObj.projectId || 'sejati-rojopolo';
+          setFbAppId(currentProjectId);
 
-      // Helper Simpan Seluruh Snapshot ke Backend Google Apps Script & LocalStorage
-      const persistAllStorage = (partialUpdates = {}) => {
-        const snapshot = {
-          ...latestStateRef.current,
-          ...partialUpdates
-        };
-        latestStateRef.current = snapshot;
-
-        try {
-          localStorage.setItem('sedjati_rojopolo_backup', JSON.stringify({
-            services: snapshot.services,
-            officials: snapshot.officials,
-            citizens: snapshot.citizens,
-            requests: snapshot.requests,
-            templateConfig: snapshot.templateConfig
-          }));
-        } catch (e) {}
-
-        if (window.google && window.google.script && window.google.script.run) {
-          setIsSyncing(true);
-          window.google.script.run
-            .withSuccessHandler((res) => {
-              setIsSyncing(false);
-              if (res && !res.success) {
-                setSyncErrorMsg(res.error || 'Gagal menyimpan ke server');
-              } else {
-                setSyncErrorMsg('');
-              }
-            })
-            .withFailureHandler((err) => {
-              setIsSyncing(false);
-              setSyncErrorMsg(err.message || 'Koneksi server terputus');
-            })
-            .saveAppData(JSON.stringify(snapshot));
-        }
-      };
-
-      // ============================================================================
-      // INISIALISASI FIREBASE & AUTENTIKASI (CUKUP 1 KALI SETTING)
-      // ============================================================================
-      const initFirebaseConnection = async (overrideConfigObj = null, shouldPersistConfig = false) => {
-        try {
-          if (!window.FirebaseSDK) return;
-          const {
-            initializeApp, getApps, deleteApp,
-            getAuth, signInAnonymously, signInWithCustomToken,
-            getFirestore
-          } = window.FirebaseSDK;
-
-          let configObj = overrideConfigObj || savedFbConfig;
-          if (!configObj && typeof __firebase_config !== 'undefined' && __firebase_config) {
-            configObj = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+          const apps = getApps();
+          for (const existingApp of apps) {
+            await deleteApp(existingApp);
           }
 
-          if (!configObj || !configObj.apiKey) {
-            setFbStatus('NO_CONFIG');
-            return;
-          }
-
-          const currentAppId = typeof __app_id !== 'undefined' && __app_id ? __app_id : 'sedjati-rojopolo-app';
-          setFbAppId(currentAppId);
-
-          const existingApps = getApps();
-          for (const existing of existingApps) {
-            await deleteApp(existing);
-          }
-
-          const app = initializeApp(configObj);
+          const app = initializeApp(cfgObj);
           const auth = getAuth(app);
           const db = getFirestore(app);
 
-          let userCred;
-          if (!overrideConfigObj && !savedFbConfig && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-            userCred = await signInWithCustomToken(auth, __initial_auth_token);
-          } else {
-            userCred = await signInAnonymously(auth);
-          }
-
+          const credential = await signInAnonymously(auth);
           setFbDb(db);
-          setFbUser(userCred.user);
+          setFbUser(credential.user);
           setFbStatus('CONNECTED');
           setSyncErrorMsg('');
-
-          if (shouldPersistConfig) {
-            setSavedFbConfig(configObj);
-            try {
-              localStorage.setItem('sedjati_fb_config_once', JSON.stringify(configObj));
-            } catch (e) {}
-            persistAllStorage({ fbConfig: configObj });
-          }
         } catch (err) {
-          console.error('Firebase Init Error:', err);
+          console.error('Firebase Auth / Init Error:', err);
           setFbStatus('ERROR');
-          setSyncErrorMsg(err.message || 'Gagal autentikasi Firebase (Pastikan Anonymous Auth aktif di Firebase Console)');
+          if (err.code === 'auth/admin-restricted-operation' || err.code === 'auth/configuration-not-found') {
+            setSyncErrorMsg('Anonymous Sign-In belum diaktifkan di Firebase Console → Authentication → Sign-in method.');
+          } else {
+            setSyncErrorMsg(err.message || 'Gagal terhubung ke Firebase.');
+          }
         }
       };
 
       useEffect(() => {
         if (window.FirebaseSDK) {
-          initFirebaseConnection(savedFbConfig, false);
+          connectToFirebase(activeFbConfig);
         } else {
-          const handler = () => initFirebaseConnection(savedFbConfig, false);
-          window.addEventListener('firebase-sdk-ready', handler);
-          return () => window.removeEventListener('firebase-sdk-ready', handler);
+          const onReady = () => connectToFirebase(activeFbConfig);
+          window.addEventListener('firebase-sdk-ready', onReady);
+          return () => window.removeEventListener('firebase-sdk-ready', onReady);
         }
-      }, []);
+      }, [activeFbConfig]);
 
       // ============================================================================
-      // REAL-TIME LISTENER FIRESTORE
+      // LISTENER REAL-TIME FIRESTORE (onSnapshot)
       // ============================================================================
       useEffect(() => {
         if (!fbDb || !fbUser || !window.FirebaseSDK) return;
         const { collection, onSnapshot, doc, setDoc } = window.FirebaseSDK;
 
+        // Path koleksi publik di Cloud Firestore
         const colRef = collection(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db');
 
         const unsubscribe = onSnapshot(
           colRef,
           (snapshot) => {
             const docsMap = {};
-            snapshot.forEach((docSnap) => {
-              docsMap[docSnap.id] = docSnap.data();
+            snapshot.forEach((d) => {
+              docsMap[d.id] = d.data();
             });
 
             if (Object.keys(docsMap).length === 0) {
-              // Jika Firestore masih kosong, unggah data yang sedang aktif saat ini
-              const seedData = async () => {
+              // Seed awal otomatis jika koleksi di Firestore masih kosong
+              const seedInitial = async () => {
                 try {
                   const cur = latestStateRef.current;
                   await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'services'), { items: cur.services });
@@ -482,94 +403,126 @@
                   await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'citizens'), { items: cur.citizens });
                   await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'requests'), { items: cur.requests });
                   await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'template'), { config: cur.templateConfig });
-                } catch (e) {
-                  console.error('Seed Firestore error:', e);
-                  setSyncErrorMsg('Izin tulis Firestore ditolak! Pastikan Firestore Rules mengizinkan akses baca/tulis.');
+                  setSyncErrorMsg('');
+                } catch (seedErr) {
+                  console.error('Seed Error:', seedErr);
+                  setFbStatus('ERROR');
+                  setSyncErrorMsg('Permission Denied pada Firestore Rules! Periksa tab Rules di Firebase Console.');
                 }
               };
-              seedData();
+              seedInitial();
             } else {
-              if (docsMap.services?.items) setServices(docsMap.services.items);
-              if (docsMap.officials?.items) setOfficials(docsMap.officials.items);
-              if (docsMap.citizens?.items) setCitizens(docsMap.citizens.items);
-              if (docsMap.requests?.items) setRequests(docsMap.requests.items);
-              if (docsMap.template?.config) setTemplateConfig(docsMap.template.config);
+              setFbStatus('CONNECTED');
+              setSyncErrorMsg('');
+              if (docsMap.services?.items) {
+                setServices(docsMap.services.items);
+                localStorage.setItem('sedjati_github_services', JSON.stringify(docsMap.services.items));
+              }
+              if (docsMap.officials?.items) {
+                setOfficials(docsMap.officials.items);
+                localStorage.setItem('sedjati_github_officials', JSON.stringify(docsMap.officials.items));
+              }
+              if (docsMap.citizens?.items) {
+                setCitizens(docsMap.citizens.items);
+                localStorage.setItem('sedjati_github_citizens', JSON.stringify(docsMap.citizens.items));
+              }
+              if (docsMap.requests?.items) {
+                setRequests(docsMap.requests.items);
+                localStorage.setItem('sedjati_github_requests', JSON.stringify(docsMap.requests.items));
+              }
+              if (docsMap.template?.config) {
+                setTemplateConfig(docsMap.template.config);
+                localStorage.setItem('sedjati_github_template', JSON.stringify(docsMap.template.config));
+              }
             }
           },
-          (error) => {
-            console.error('Firestore onSnapshot error:', error);
+          (err) => {
+            console.error('Firestore onSnapshot Error:', err);
             setFbStatus('ERROR');
-            setSyncErrorMsg(error.message || 'Gagal sinkronisasi Firestore');
+            if (err.code === 'permission-denied') {
+              setSyncErrorMsg('Missing or insufficient permissions (Firestore Rules menolak akses). Silakan perbarui Rules di Firebase Console.');
+            } else {
+              setSyncErrorMsg(err.message || 'Gagal membaca data real-time dari Firestore.');
+            }
           }
         );
 
         return () => unsubscribe();
       }, [fbDb, fbUser, fbAppId]);
 
-      // Fungsi Helper Simpan ke Firestore dengan notifikasi error jika Rules/Kuota bermasalah
-      const syncCollectionToFirestore = async (docKey, payloadObj) => {
-        if (!fbDb || !fbUser || !window.FirebaseSDK) return;
+      // Helper Simpan ke Firestore + LocalStorage Cache
+      const pushToFirestore = async (docKey, payload) => {
+        try {
+          localStorage.setItem(`sedjati_github_${docKey}`, JSON.stringify(payload.items || payload.config));
+        } catch (e) {}
+
+        if (!fbDb || !fbUser || !window.FirebaseSDK) {
+          showToast('Tersimpan di browser lokal (menunggu koneksi Firebase aktif).', 'info');
+          return;
+        }
+
         try {
           setIsSyncing(true);
           const { doc, setDoc } = window.FirebaseSDK;
-          const docRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', docKey);
-          await setDoc(docRef, { ...payloadObj, updatedAt: new Date().toISOString() });
+          const refDoc = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', docKey);
+          await setDoc(refDoc, { ...payload, updatedAt: new Date().toISOString() });
           setIsSyncing(false);
           setSyncErrorMsg('');
+          setFbStatus('CONNECTED');
         } catch (err) {
           setIsSyncing(false);
-          console.error(`Firestore sync error (${docKey}):`, err);
-          setSyncErrorMsg(err.message || 'Gagal menyimpan ke Firebase');
-          showToast('Peringatan Firebase: ' + (err.message || 'Periksa Firestore Rules Anda'), 'error');
+          console.error(`Gagal simpan ${docKey}:`, err);
+          setFbStatus('ERROR');
+          if (err.code === 'permission-denied') {
+            setSyncErrorMsg('Missing or insufficient permissions! Firestore Rules masih memblokir penulisan.');
+            showToast('Gagal menyimpan ke Firebase: Firestore Rules masih error (Permission Denied).', 'error');
+          } else {
+            setSyncErrorMsg(err.message);
+            showToast('Gagal sinkronisasi ke Firebase: ' + err.message, 'error');
+          }
         }
       };
 
-      // Wrapper Updater State + Sinkronisasi Otomatis ke Firebase & Backend GAS
       const updateServices = (newList) => {
         setServices(newList);
-        syncCollectionToFirestore('services', { items: newList });
-        persistAllStorage({ services: newList });
+        pushToFirestore('services', { items: newList });
       };
       const updateOfficials = (newList) => {
         setOfficials(newList);
-        syncCollectionToFirestore('officials', { items: newList });
-        persistAllStorage({ officials: newList });
+        pushToFirestore('officials', { items: newList });
       };
       const updateCitizens = (newList) => {
         setCitizens(newList);
-        syncCollectionToFirestore('citizens', { items: newList });
-        persistAllStorage({ citizens: newList });
+        pushToFirestore('citizens', { items: newList });
       };
       const updateRequests = (newList) => {
         setRequests(newList);
-        syncCollectionToFirestore('requests', { items: newList });
-        persistAllStorage({ requests: newList });
+        pushToFirestore('requests', { items: newList });
       };
       const updateTemplateConfig = (newCfg) => {
         setTemplateConfig(newCfg);
-        syncCollectionToFirestore('template', { config: newCfg });
-        persistAllStorage({ templateConfig: newCfg });
+        pushToFirestore('template', { config: newCfg });
       };
 
-      // Handler Koneksi Firebase Manual (Cukup 1 kali & otomatis tersimpan permanen)
-      const handleConnectManualFirebase = (e) => {
+      const handleApplyCustomConfig = (e) => {
         e.preventDefault();
         try {
-          let cleaned = customFbConfigText.trim();
-          if (cleaned.includes('=')) {
-            cleaned = cleaned.substring(cleaned.indexOf('=') + 1).replace(/;$/, '').trim();
+          let raw = customFbConfigText.trim();
+          if (raw.includes('=')) {
+            raw = raw.substring(raw.indexOf('=') + 1).replace(/;$/, '').trim();
           }
-          const jsonified = cleaned.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":').replace(/'/g, '"');
-          const parsed = JSON.parse(jsonified);
+          const jsonText = raw.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":').replace(/'/g, '"');
+          const parsed = JSON.parse(jsonText);
           if (!parsed.apiKey || !parsed.projectId) {
-            showToast('Format firebaseConfig tidak valid! Pastikan berisi apiKey & projectId.', 'error');
+            showToast('Konfigurasi tidak valid! Harus memiliki apiKey dan projectId.', 'error');
             return;
           }
-          initFirebaseConnection(parsed, true);
+          localStorage.setItem('sedjati_github_fb_config', JSON.stringify(parsed));
+          setActiveFbConfig(parsed);
           setShowFbSetupModal(false);
-          showToast('Firebase terhubung & disimpan permanen! Tidak perlu setting ulang.');
+          showToast('Konfigurasi Firebase diperbarui dan sedang dihubungkan...');
         } catch (err) {
-          showToast('Gagal membaca konfigurasi Firebase. Pastikan format JSON/Object benar.', 'error');
+          showToast('Format firebaseConfig tidak dapat dibaca. Cek tanda kutip dan koma.', 'error');
         }
       };
 
@@ -582,7 +535,7 @@
           o => o.username.toLowerCase() === staffLoginUser.trim().toLowerCase() && o.password === staffLoginPass
         );
         if (!found) {
-          showToast('Username atau Password salah! Silakan periksa kembali.', 'error');
+          showToast('Username atau Password salah!', 'error');
           return;
         }
         if (role === 'KADES' && !found.canApprove && found.role !== 'KADES') {
@@ -621,7 +574,7 @@
         updateCitizens([...citizens, newCitizen]);
         setCurrentCitizen(newCitizen);
         setActiveTab('warga_home');
-        showToast('Pendaftaran berhasil! Data Anda tersimpan di Firebase.');
+        showToast('Pendaftaran berhasil! Data tersimpan real-time.');
       };
 
       // ============================================================================
@@ -643,7 +596,7 @@
         if (!files.length) return;
         files.forEach(file => {
           if (file.size > 700 * 1024) {
-            showToast(`Ukuran file "${file.name}" terlalu besar (>700KB) untuk database cloud. Harap kompres/perkecil foto.`, 'error');
+            showToast(`Ukuran file "${file.name}" melebihi 700 KB untuk Firestore. Kompres terlebih dahulu.`, 'error');
             return;
           }
           const reader = new FileReader();
@@ -658,7 +611,6 @@
           };
           reader.readAsDataURL(file);
         });
-        showToast(`Memproses lampiran dokumen...`);
       };
 
       const handleSubmitRequest = (e) => {
@@ -693,7 +645,7 @@
         updateRequests([newReq, ...requests]);
         setSelectedService(null);
         setActiveTab('warga_riwayat');
-        showToast(`Permohonan terkirim ke Firebase! Nomor Antrean: ${newReq.no_antrean}`);
+        showToast(`Permohonan terkirim! Nomor Antrean Anda: ${newReq.no_antrean}`);
       };
 
       const handleReuploadSubmit = (reqId) => {
@@ -722,7 +674,6 @@
       // ALUR KERJA PETUGAS & PEJABAT PENYETUJU
       // ============================================================================
       const handlePetugasApprove = (req) => {
-        // Nomor urut dikosongkan sesuai permintaan
         const generatedNoSurat = `${req.serviceCode} /       / ${templateConfig.kode_desa} / ${new Date().getFullYear()}`;
         const verifikatorLabel = loggedOfficial ? `${loggedOfficial.nama} (${loggedOfficial.jabatan})` : 'Petugas Pelayanan Desa';
 
@@ -740,7 +691,7 @@
           return r;
         });
         updateRequests(updated);
-        showToast(`Surat diverifikasi & diteruskan untuk persetujuan!`);
+        showToast('Surat diverifikasi & diteruskan untuk persetujuan!');
       };
 
       const handlePetugasRevision = () => {
@@ -801,11 +752,7 @@
         }
         const updated = requests.map(r => {
           if (r.id === actionModal.req.id) {
-            return {
-              ...r,
-              status: 'DITOLAK',
-              catatan_petugas: noteInput
-            };
+            return { ...r, status: 'DITOLAK', catatan_petugas: noteInput };
           }
           return r;
         });
@@ -815,14 +762,10 @@
         showToast('Permohonan telah ditolak.', 'error');
       };
 
-      // Hapus Berkas Lampiran Tunggal (Operator)
       const handleDeleteSingleDocument = (reqId, docIndex) => {
         const updated = requests.map(r => {
           if (r.id === reqId) {
-            return {
-              ...r,
-              documents: r.documents.filter((_, idx) => idx !== docIndex)
-            };
+            return { ...r, documents: r.documents.filter((_, idx) => idx !== docIndex) };
           }
           return r;
         });
@@ -831,30 +774,27 @@
         showToast('Berkas lampiran berhasil dihapus.', 'info');
       };
 
-      // Hapus Data Permohonan Masuk (Operator)
       const handleDeleteRequest = (reqId) => {
         updateRequests(requests.filter(r => r.id !== reqId));
         setConfirmModal(null);
         showToast('Data permohonan masuk berhasil dihapus permanen.', 'info');
       };
 
-      // Upload Logo Kop Surat
       const handleLogoUpload = (e) => {
         const file = e.target.files[0];
         if (!file) return;
         if (file.size > 500 * 1024) {
-          showToast('Ukuran logo maksimal 500 KB agar optimal disimpan di cloud.', 'error');
+          showToast('Ukuran logo maksimal 500 KB.', 'error');
           return;
         }
         const reader = new FileReader();
         reader.onload = () => {
           updateTemplateConfig({ ...templateConfig, logo_url: reader.result });
-          showToast('Logo kop surat berhasil diperbarui & tersimpan di Firebase!');
+          showToast('Logo kop surat berhasil diperbarui!');
         };
         reader.readAsDataURL(file);
       };
 
-      // Unduh Berkas Lampiran Pemohon
       const handleDownloadAttachment = (docItem) => {
         if (!docItem.dataUrl) {
           showToast(`File "${docItem.name}" adalah data simulasi bawaan tanpa lampiran fisik.`, 'info');
@@ -868,7 +808,6 @@
         document.body.removeChild(a);
       };
 
-      // Ekspor Laporan Excel (CSV)
       const handleExportExcel = () => {
         const headers = ['No Antrean', 'Nomor Surat', 'Tanggal Pengajuan', 'NIK Pemohon', 'Nama Pemohon', 'Jenis Layanan', 'Status', 'Verifikator'];
         const rows = requests.map(r => [
@@ -1031,10 +970,8 @@
                 </div>
               </div>
 
-              {/* Kertas Surat F4 (215mm x 330mm) */}
               <div id="printable-letter-area" className="p-4 sm:p-10 overflow-y-auto bg-slate-100 print:bg-white print:p-0 flex-1">
                 <div className="bg-white mx-auto max-w-[215mm] min-h-[330mm] p-8 sm:p-12 shadow-md border border-slate-200 print:shadow-none print:border-none text-slate-900 font-serif">
-                  {/* KOP SURAT */}
                   <div className="flex items-center border-b-4 border-double border-slate-900 pb-3 mb-5">
                     <div className="w-16 h-20 sm:w-20 sm:h-24 flex-shrink-0 flex items-center justify-center mr-4">
                       {templateConfig.logo_url ? (
@@ -1056,7 +993,6 @@
                     </div>
                   </div>
 
-                  {/* JUDUL & NOMOR SURAT */}
                   <div className="text-center mb-5">
                     <h3 className="text-lg sm:text-xl font-bold underline uppercase tracking-wider">{req.serviceName}</h3>
                     <p className="text-sm font-sans mt-1">
@@ -1068,7 +1004,6 @@
                     {templateConfig.pembuka_surat}
                   </p>
 
-                  {/* BIODATA PEMOHON */}
                   <table className="w-full text-sm sm:text-base mb-4 leading-relaxed">
                     <tbody>
                       <tr><td className="w-44 py-0.5">Nama Lengkap</td><td className="w-4">:</td><td className="font-bold uppercase">{citizen.nama}</td></tr>
@@ -1081,7 +1016,6 @@
                     </tbody>
                   </table>
 
-                  {/* KETERANGAN KHUSUS */}
                   <div className="mb-4">
                     <p className="text-sm sm:text-base leading-relaxed mb-2 text-justify">
                       Berdasarkan data kependudukan dan pengantar RT/RW setempat, nama tersebut di atas benar-benar warga Desa Rojopolo dengan rincian keterangan sebagai berikut:
@@ -1105,13 +1039,11 @@
                     {templateConfig.penutup_surat}
                   </p>
 
-                  {/* KOLOM TANDA TANGAN KEPALA DESA (ANTI TERPOTONG & KOTAK STATUS HILANG SAAT CETAK) */}
                   <div className="flex justify-end mt-6 signature-block">
                     <div className="w-76 text-center">
                       <p className="text-sm sm:text-base">Rojopolo, {tanggalSurat}</p>
                       <p className="text-sm sm:text-base font-bold mb-1">Kepala Desa Rojopolo</p>
 
-                      {/* Indikator Layar (Hilang saat cetak agar ruang tanda tangan & stempel bersih) */}
                       {req.approved_by ? (
                         <div className="my-2 flex flex-col items-center justify-center print:hidden">
                           <div className="border-2 border-emerald-700 bg-emerald-50/70 px-4 py-1.5 rounded-lg text-center font-sans">
@@ -1127,7 +1059,6 @@
                         </div>
                       )}
 
-                      {/* Ruang Tanda Tangan Basah & Stempel Resmi */}
                       <div className="h-16 print:h-20"></div>
 
                       <p className="text-sm sm:text-base font-bold underline uppercase">{templateConfig.nama_kades}</p>
@@ -1146,38 +1077,29 @@
       // ============================================================================
       const FirebaseStatusBadge = () => (
         <button
-          onClick={() => {
-            if (savedFbConfig && !customFbConfigText) {
-              setCustomFbConfigText(JSON.stringify(savedFbConfig, null, 2));
-            }
-            setShowFbSetupModal(true);
-          }}
+          onClick={() => setShowFbSetupModal(true)}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
-            syncErrorMsg
-              ? 'bg-rose-500/20 border-rose-400/40 text-rose-100 hover:bg-rose-500/30'
+            syncErrorMsg || fbStatus === 'ERROR'
+              ? 'bg-rose-500/20 border-rose-400/50 text-rose-100 hover:bg-rose-500/30'
               : fbStatus === 'CONNECTED'
               ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
-              : fbStatus === 'CONNECTING'
-              ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
-              : 'bg-sky-500/20 border-sky-400/40 text-sky-100 hover:bg-sky-500/30'
+              : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
           }`}
-          title="Klik untuk melihat status penyimpanan & konfigurasi Firebase"
+          title="Klik untuk melihat detail status & pengaturan Firebase"
         >
-          <span className={`w-2 h-2 rounded-full ${syncErrorMsg ? 'bg-rose-400' : fbStatus === 'CONNECTED' ? 'bg-emerald-400 animate-pulse' : fbStatus === 'CONNECTING' ? 'bg-amber-400 animate-ping' : 'bg-sky-300'}`} />
+          <span className={`w-2 h-2 rounded-full ${syncErrorMsg || fbStatus === 'ERROR' ? 'bg-rose-400' : fbStatus === 'CONNECTED' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400 animate-ping'}`} />
           {isSyncing
-            ? 'Menyimpan Perubahan...'
-            : syncErrorMsg
-            ? 'Cek Izin Firebase (Klik)'
+            ? 'Menyimpan ke Firebase...'
+            : syncErrorMsg || fbStatus === 'ERROR'
+            ? 'Error Rules / Auth (Klik)'
             : fbStatus === 'CONNECTED'
-            ? 'Firebase Tersimpan Permanen'
-            : fbStatus === 'CONNECTING'
-            ? 'Menghubungkan Cloud...'
-            : 'Database Server Aktif (Setup Firebase)'}
+            ? `Real-Time Aktif (${activeFbConfig.projectId})`
+            : 'Menghubungkan Firebase...'}
         </button>
       );
 
       // ============================================================================
-      // TAMPILAN 1: HALAMAN BERANDA UTAMA (LANDING)
+      // TAMPILAN 1: BERANDA UTAMA (LANDING)
       // ============================================================================
       if (role === 'LANDING') {
         return (
@@ -1204,6 +1126,26 @@
               </div>
             </header>
 
+            {syncErrorMsg && (
+              <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 pt-4">
+                <div className="bg-rose-950/90 border border-rose-400/50 text-rose-100 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+                  <div className="flex items-start gap-3">
+                    <Icon name="alert-circle" className="w-5 h-5 text-rose-300 flex-shrink-0 mt-0.5" />
+                    <div className="text-xs sm:text-sm">
+                      <p className="font-bold text-white">Peringatan Koneksi / Rules Firebase:</p>
+                      <p className="text-rose-200 mt-0.5">{syncErrorMsg}</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setShowFbSetupModal(true)}
+                    className="px-4 py-2 bg-white text-rose-900 font-bold rounded-xl text-xs whitespace-nowrap hover:bg-rose-50 transition"
+                  >
+                    Panduan Perbaikan Rules
+                  </button>
+                </div>
+              </div>
+            )}
+
             <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 flex flex-col justify-center">
               <div className="text-center max-w-3xl mx-auto mb-12">
                 <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 text-xs sm:text-sm font-medium mb-4">
@@ -1213,12 +1155,11 @@
                   Urus Surat Administrasi Desa Dari Rumah <span className="text-sky-300">Tanpa Antre</span>
                 </h2>
                 <p className="text-blue-100 text-base sm:text-lg leading-relaxed">
-                  <strong>Sedjati Rojopolo</strong> memudahkan warga mengajukan 15 jenis surat keterangan & pengantar secara online, terverifikasi cepat, dan tersinkronisasi real-time.
+                  <strong>Sedjati Rojopolo</strong> memudahkan warga mengajukan 15 jenis surat keterangan & pengantar secara online, terverifikasi cepat, dan tersinkronisasi real-time via Firebase.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mx-auto w-full">
-                {/* Portal Masyarakat */}
                 <div className="bg-white text-slate-800 rounded-3xl p-7 shadow-2xl border border-blue-100 flex flex-col justify-between hover:-translate-y-1 transition duration-300">
                   <div>
                     <div className="w-14 h-14 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mb-5">
@@ -1238,7 +1179,6 @@
                   </button>
                 </div>
 
-                {/* Portal Petugas / Admin Desa */}
                 <div className="bg-white text-slate-800 rounded-3xl p-7 shadow-2xl border border-blue-100 flex flex-col justify-between hover:-translate-y-1 transition duration-300">
                   <div>
                     <div className="flex items-center justify-between mb-5">
@@ -1263,7 +1203,6 @@
                   </button>
                 </div>
 
-                {/* Portal Kepala Desa */}
                 <div className="bg-white text-slate-800 rounded-3xl p-7 shadow-2xl border border-blue-100 flex flex-col justify-between hover:-translate-y-1 transition duration-300">
                   <div>
                     <div className="flex items-center justify-between mb-5">
@@ -1289,7 +1228,6 @@
                 </div>
               </div>
 
-              {/* Statistik Langsung */}
               <div className="mt-12 grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-4xl mx-auto w-full">
                 <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-4 text-center">
                   <p className="text-2xl sm:text-3xl font-extrabold text-white">{services.length}</p>
@@ -1310,43 +1248,54 @@
               </div>
             </main>
 
-            {/* Modal Pengaturan Konfigurasi Firebase Manual */}
+            {/* Modal Informasi & Konfigurasi Firebase */}
             {showFbSetupModal && (
-              <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 text-slate-800">
-                <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+              <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4 text-slate-800 overflow-y-auto">
+                <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-4 my-auto">
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
-                      <Icon name="database" className="w-5 h-5 text-blue-600" /> Pengaturan Firebase (Cukup 1 Kali)
+                      <Icon name="database" className="w-5 h-5 text-blue-600" /> Status & Pengaturan Firebase Real-Time
                     </h3>
                     <button onClick={() => setShowFbSetupModal(false)} className="p-1.5 hover:bg-slate-100 rounded-lg">
                       <Icon name="x" className="w-5 h-5" />
                     </button>
                   </div>
-                  <div className={`p-3.5 rounded-2xl text-xs space-y-1 ${fbStatus === 'CONNECTED' && !syncErrorMsg ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-amber-50 text-amber-900 border border-amber-200'}`}>
-                    <p><strong>Status Koneksi:</strong> {fbStatus === 'CONNECTED' ? `Terhubung & Tersimpan Permanen (${savedFbConfig?.projectId || fbAppId})` : 'Belum terhubung ke Firebase.'}</p>
-                    {syncErrorMsg && <p className="text-rose-700 font-bold">Catatan: {syncErrorMsg}</p>}
+
+                  <div className={`p-3.5 rounded-2xl text-xs space-y-1 ${fbStatus === 'CONNECTED' && !syncErrorMsg ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-rose-50 text-rose-900 border border-rose-200'}`}>
+                    <p><strong>Proyek Aktif:</strong> <span className="font-mono">{activeFbConfig.projectId}</span></p>
+                    <p><strong>Auth UID:</strong> <span className="font-mono">{fbUser ? fbUser.uid : 'Belum terautentikasi'}</span></p>
+                    {syncErrorMsg && <p className="font-bold text-rose-700 pt-1">Penyebab Error: {syncErrorMsg}</p>}
                   </div>
-                  <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-[11px] text-blue-900 space-y-1">
-                    <p className="font-bold">Agar Firebase dapat menyimpan data tanpa ditolak:</p>
-                    <p>1. Di Firebase Console → <strong>Authentication → Sign-in method</strong>, aktifkan <strong>Anonymous</strong>.</p>
-                    <p>2. Di <strong>Firestore Database → Rules</strong>, pastikan mengizinkan baca/tulis (`allow read, write: if request.auth != null;`).</p>
-                    <p>3. Konfigurasi ini otomatis disimpan ke server sehingga tidak perlu diisi berulang kali.</p>
+
+                  <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 text-xs text-blue-950 space-y-1.5">
+                    <p className="font-bold">Langkah WAJIB agar Firestore Rules tidak Error:</p>
+                    <p>1. Buka <strong>Firebase Console</strong> → pilih proyek <code className="font-mono">sejati-rojopolo</code>.</p>
+                    <p>2. Klik <strong>Authentication</strong> → <strong>Sign-in method</strong> → aktifkan <strong>Anonymous</strong> → klik <strong>Save</strong>.</p>
+                    <p>3. Klik <strong>Firestore Database</strong> → tab <strong>Rules</strong> → tempel aturan berikut lalu klik <strong>Publish</strong>:</p>
+                    <pre className="bg-slate-900 text-emerald-300 p-2.5 rounded-xl font-mono text-[11px] overflow-x-auto">{`rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}`}</pre>
                   </div>
-                  <form onSubmit={handleConnectManualFirebase} className="space-y-3">
+
+                  <form onSubmit={handleApplyCustomConfig} className="space-y-3">
                     <label className="block text-xs font-bold text-slate-700">
-                      Konfigurasi `firebaseConfig`:
+                      Konfigurasi `firebaseConfig` (Tersimpan di browser perangkat ini):
                     </label>
                     <textarea
                       rows={5}
                       value={customFbConfigText}
                       onChange={e => setCustomFbConfigText(e.target.value)}
-                      placeholder={'{\n  "apiKey": "AIzaSy...",\n  "authDomain": "sedjati-rojopolo.firebaseapp.com",\n  "projectId": "sedjati-rojopolo",\n  "storageBucket": "sedjati-rojopolo.appspot.com",\n  "messagingSenderId": "123456789",\n  "appId": "1:123456789:web:abcdef"\n}'}
                       className="w-full p-3 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:border-blue-600"
                     />
                     <div className="flex justify-end gap-2 pt-1">
                       <button type="button" onClick={() => setShowFbSetupModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">Tutup</button>
                       <button type="submit" className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
-                        Simpan Permanen & Hubungkan
+                        Simpan & Hubungkan Ulang
                       </button>
                     </div>
                   </form>
@@ -2034,7 +1983,21 @@
 
           {/* Konten Utama Dashboard */}
           <main className="flex-1 p-4 sm:p-8 overflow-y-auto">
-            {/* Ringkasan Metrik Atas */}
+            {syncErrorMsg && (
+              <div className="mb-6 bg-rose-50 border border-rose-300 text-rose-900 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs sm:text-sm">
+                  <p className="font-bold text-rose-800">Masalah Koneksi / Rules Firebase:</p>
+                  <p className="mt-0.5">{syncErrorMsg}</p>
+                </div>
+                <button
+                  onClick={() => setShowFbSetupModal(true)}
+                  className="px-4 py-2 bg-rose-700 text-white font-bold rounded-xl text-xs whitespace-nowrap"
+                >
+                  Lihat Panduan Rules
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
               <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
                 <p className="text-xs font-semibold text-slate-500">Total Pengajuan</p>
@@ -2058,7 +2021,6 @@
               </div>
             </div>
 
-            {/* TAB ANTREAN & VERIFIKASI / PERSETUJUAN */}
             {(activeTab === 'petugas_antrean' || activeTab === 'kades_approval') && (
               <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
                 <div className="p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2116,7 +2078,6 @@
                             {req.approved_by && ` • Disetujui oleh: ${req.approved_by}`}
                           </p>
 
-                          {/* Daftar Lampiran Dokumen Pemohon (Lihat, Unduh & Hapus File untuk Operator) */}
                           <div className="flex flex-wrap items-center gap-2 pt-2">
                             {req.documents.map((docItem, i) => (
                               <div key={i} className="inline-flex items-center gap-1.5 text-xs bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-xl text-slate-700">
@@ -2146,7 +2107,6 @@
                                       onConfirm: () => handleDeleteSingleDocument(req.id, i)
                                     })}
                                     className="px-1.5 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-md font-bold text-[11px]"
-                                    title="Hapus Berkas Ini"
                                   >
                                     Hapus
                                   </button>
@@ -2156,7 +2116,6 @@
                           </div>
                         </div>
 
-                        {/* Tombol Aksi */}
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             onClick={() => setPreviewRequest(req)}
@@ -2202,7 +2161,7 @@
                               </button>
                               <button
                                 onClick={() => { setActionModal({ type: 'TOLAK', req }); setNoteInput(''); }}
-                                className="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center gap-1.5 transition"
+                                className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center gap-1.5 transition"
                               >
                                 <Icon name="x-circle" className="w-4 h-4" /> Tolak
                               </button>
@@ -2218,16 +2177,14 @@
                             </button>
                           )}
 
-                          {/* Menu Hapus Data Masuk untuk Operator */}
                           {!isKades && (
                             <button
                               onClick={() => setConfirmModal({
                                 title: 'Hapus Data Permohonan Masuk?',
-                                message: `Seluruh data dan berkas pengajuan ${req.serviceName} atas nama ${req.citizenName} (${req.no_antrean}) akan dihapus permanen dari database.`,
+                                message: `Seluruh data dan berkas pengajuan ${req.serviceName} atas nama ${req.citizenName} (${req.no_antrean}) akan dihapus permanen.`,
                                 onConfirm: () => handleDeleteRequest(req.id)
                               })}
                               className="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center gap-1 transition"
-                              title="Hapus Data Permohonan"
                             >
                               <Icon name="trash-2" className="w-4 h-4" /> Hapus Data
                             </button>
@@ -2240,7 +2197,6 @@
               </div>
             )}
 
-            {/* TAB STATISTIK & KINERJA (DASHBOARD KEPALA DESA) */}
             {activeTab === 'kades_overview' && (
               <div className="space-y-6">
                 <div className="bg-gradient-to-r from-indigo-900 to-blue-800 rounded-3xl p-6 sm:p-8 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2280,7 +2236,6 @@
                     </div>
                   </div>
 
-                  {/* Kinerja Petugas Dinamis Sesuai Akun Pejabat Terdaftar */}
                   <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
                     <h3 className="font-bold text-lg text-slate-900 mb-4 flex items-center gap-2">
                       <Icon name="shield-check" className="w-5 h-5 text-emerald-600" /> Pemantauan Kinerja Petugas Pelayanan
@@ -2312,7 +2267,6 @@
               </div>
             )}
 
-            {/* TAB KELOLA AKUN PEJABAT PENYETUJU */}
             {activeTab === 'petugas_pejabat' && (
               <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
                 <div className="p-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
@@ -2372,7 +2326,6 @@
               </div>
             )}
 
-            {/* TAB KELOLA JENIS LAYANAN & PERSYARATAN */}
             {activeTab === 'petugas_layanan' && (
               <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
                 <div className="p-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
@@ -2434,14 +2387,12 @@
               </div>
             )}
 
-            {/* TAB PENGATURAN TEMPLATE, LOGO KOP SURAT & NOMOR WA DESA */}
             {activeTab === 'petugas_template' && (
               <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 sm:p-8 max-w-3xl">
                 <h2 className="text-xl font-bold text-slate-900 mb-1">Pengaturan Template, Kop Surat & WhatsApp Desa</h2>
                 <p className="text-sm text-slate-500 mb-6">Seluruh perubahan otomatis tersinkronisasi ke Firebase dan diterapkan pada cetakan surat.</p>
 
                 <div className="space-y-4">
-                  {/* Menu Ganti Logo Kop Surat */}
                   <div className="p-4 bg-blue-50/60 border border-blue-200 rounded-2xl flex flex-col sm:flex-row items-center gap-4">
                     <div className="w-20 h-20 bg-white rounded-xl border border-slate-300 flex items-center justify-center p-2 flex-shrink-0">
                       {templateConfig.logo_url ? (
@@ -2452,7 +2403,7 @@
                     </div>
                     <div className="flex-1 text-center sm:text-left">
                       <h3 className="font-bold text-sm text-slate-900">Logo Kop Surat Resmi Desa</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">Unggah logo Kabupaten / Desa (PNG/JPG, maks. 500 KB) untuk ditampilkan pada Kop Surat.</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Unggah logo Kabupaten / Desa (PNG/JPG, maks. 500 KB).</p>
                       <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-2.5">
                         <label className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold cursor-pointer transition">
                           Ganti Logo Kop Surat
@@ -2471,14 +2422,12 @@
                     </div>
                   </div>
 
-                  {/* Pengaturan Nomor WA Desa */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Nomor WhatsApp Layanan Desa (Terhubung ke Tombol WA Portal Warga)</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Nomor WhatsApp Layanan Desa</label>
                     <input
                       type="tel"
                       value={templateConfig.wa_desa || ''}
                       onChange={e => updateTemplateConfig({ ...templateConfig, wa_desa: e.target.value })}
-                      placeholder="Contoh: 081234567890"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono"
                     />
                   </div>
@@ -2536,7 +2485,6 @@
               </div>
             )}
 
-            {/* TAB DATA KEPENDUDUKAN */}
             {activeTab === 'petugas_warga' && (
               <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
                 <div className="p-6 border-b border-slate-200">
@@ -2572,7 +2520,6 @@
               </div>
             )}
 
-            {/* TAB REKAP LAPORAN OTOMATIS */}
             {activeTab === 'laporan' && (
               <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 sm:p-8 space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
@@ -2620,7 +2567,6 @@
             )}
           </main>
 
-          {/* Modal Catatan Perbaikan / Penolakan */}
           {actionModal && (
             <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
               <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
@@ -2648,7 +2594,6 @@
             </div>
           )}
 
-          {/* Modal Tambah / Ubah Jenis Layanan & Persyaratan */}
           {serviceModal && (
             <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
               <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
@@ -2658,33 +2603,17 @@
                 <div className="space-y-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Kode Klasifikasi Surat</label>
-                    <input
-                      type="text"
-                      value={serviceModal.data.code}
-                      onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, code: e.target.value } })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono"
-                    />
+                    <input type="text" value={serviceModal.data.code} onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, code: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Nama Layanan / Surat</label>
-                    <input
-                      type="text"
-                      value={serviceModal.data.name}
-                      onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, name: e.target.value } })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                    />
+                    <input type="text" value={serviceModal.data.name} onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, name: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Deskripsi Singkat</label>
-                    <textarea
-                      rows={2}
-                      value={serviceModal.data.desc}
-                      onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, desc: e.target.value } })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                    />
+                    <textarea rows={2} value={serviceModal.data.desc} onChange={e => setServiceModal({ ...serviceModal, data: { ...serviceModal.data, desc: e.target.value } })} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
                   </div>
 
-                  {/* Kolom Persyaratan Dokumen */}
                   <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-2">
                     <label className="block text-xs font-bold text-amber-900">Daftar Persyaratan Dokumen</label>
                     <div className="space-y-1.5 max-h-36 overflow-y-auto">
@@ -2718,7 +2647,7 @@
                         type="text"
                         value={newReqItem}
                         onChange={e => setNewReqItem(e.target.value)}
-                        placeholder="Tambah syarat baru (misal: Surat Pengantar RT)..."
+                        placeholder="Tambah syarat baru..."
                         className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
                       />
                       <button
@@ -2746,10 +2675,10 @@
                       if (!serviceModal.data.name.trim()) return;
                       if (serviceModal.mode === 'ADD') {
                         updateServices([...services, serviceModal.data]);
-                        showToast('Layanan baru berhasil ditambahkan ke Firebase!');
+                        showToast('Layanan baru ditambahkan ke Firebase!');
                       } else {
                         updateServices(services.map(s => s.id === serviceModal.data.id ? serviceModal.data : s));
-                        showToast('Perubahan layanan & persyaratan disimpan!');
+                        showToast('Perubahan layanan disimpan!');
                       }
                       setServiceModal(null);
                     }}
@@ -2762,7 +2691,6 @@
             </div>
           )}
 
-          {/* Modal Tambah / Edit Akun Pejabat */}
           {officialModal && (
             <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
               <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
@@ -2816,10 +2744,10 @@
                       }
                       if (officialModal.mode === 'ADD') {
                         updateOfficials([...officials, officialModal.data]);
-                        showToast('Akun pejabat penyetuju ditambahkan ke Firebase!');
+                        showToast('Akun pejabat ditambahkan ke Firebase!');
                       } else {
                         updateOfficials(officials.map(o => o.id === officialModal.data.id ? officialModal.data : o));
-                        showToast('Data akun pejabat diperbarui di Firebase!');
+                        showToast('Data akun pejabat diperbarui!');
                       }
                       setOfficialModal(null);
                     }}
@@ -2832,7 +2760,6 @@
             </div>
           )}
 
-          {/* Modal Pratinjau Berkas Lampiran Pemohon */}
           {docViewer && (
             <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
               <div className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
@@ -2866,7 +2793,6 @@
             </div>
           )}
 
-          {/* Modal Konfirmasi Hapus */}
           {confirmModal && (
             <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
               <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
@@ -2884,7 +2810,6 @@
             </div>
           )}
 
-          {/* Modal Preview & Cetak Surat */}
           <LetterPreviewModal req={previewRequest} onClose={() => setPreviewRequest(null)} />
         </div>
       );
