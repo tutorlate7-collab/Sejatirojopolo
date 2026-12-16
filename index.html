@@ -232,12 +232,40 @@
       const [fbStatus, setFbStatus] = useState('CONNECTING'); // 'CONNECTING' | 'CONNECTED' | 'NO_CONFIG' | 'ERROR'
       const [fbUser, setFbUser] = useState(null);
       const [fbDb, setFbDb] = useState(null);
-      const [fbAppId, setFbAppId] = useState('default-app-id');
+      const [fbAppId, setFbAppId] = useState('sedjati-rojopolo-app');
+      const [savedFbConfig, setSavedFbConfig] = useState(() => {
+        try {
+          const cached = localStorage.getItem('sedjati_fb_config_once');
+          return cached ? JSON.parse(cached) : null;
+        } catch (e) {
+          return null;
+        }
+      });
       const [customFbConfigText, setCustomFbConfigText] = useState('');
       const [showFbSetupModal, setShowFbSetupModal] = useState(false);
       const [isSyncing, setIsSyncing] = useState(false);
-      const isRemoteUpdateRef = useRef(false);
-      const isInitialLoadedRef = useRef(false);
+      const [syncErrorMsg, setSyncErrorMsg] = useState('');
+
+      // Ref untuk menjaga state terbaru agar penyimpanan tidak pernah tertinggal (stale closure)
+      const latestStateRef = useRef({
+        services: INITIAL_SERVICES,
+        officials: INITIAL_OFFICIALS,
+        citizens: INITIAL_CITIZENS,
+        requests: INITIAL_REQUESTS,
+        templateConfig: DEFAULT_TEMPLATE_CONFIG,
+        fbConfig: null
+      });
+
+      useEffect(() => {
+        latestStateRef.current = {
+          services,
+          officials,
+          citizens,
+          requests,
+          templateConfig,
+          fbConfig: savedFbConfig
+        };
+      }, [services, officials, citizens, requests, templateConfig, savedFbConfig]);
 
       // State Login Pejabat
       const [loggedOfficial, setLoggedOfficial] = useState(null);
@@ -282,50 +310,85 @@
       // MEMUAT DATA PERSISTEN DARI GOOGLE APPS SCRIPT / CLOUD SAAT DIBUKA
       // ============================================================================
       useEffect(() => {
+        // Muat cadangan lokal terlebih dahulu jika tersedia
+        try {
+          const localBackup = localStorage.getItem('sedjati_rojopolo_backup');
+          if (localBackup) {
+            const parsedLocal = JSON.parse(localBackup);
+            if (parsedLocal.services) setServices(parsedLocal.services);
+            if (parsedLocal.officials) setOfficials(parsedLocal.officials);
+            if (parsedLocal.citizens) setCitizens(parsedLocal.citizens);
+            if (parsedLocal.requests) setRequests(parsedLocal.requests);
+            if (parsedLocal.templateConfig) setTemplateConfig(parsedLocal.templateConfig);
+          }
+        } catch (e) {}
+
         if (window.google && window.google.script && window.google.script.run) {
           window.google.script.run
             .withSuccessHandler((savedData) => {
               if (savedData) {
-                isRemoteUpdateRef.current = true;
                 if (savedData.services) setServices(savedData.services);
                 if (savedData.officials) setOfficials(savedData.officials);
                 if (savedData.citizens) setCitizens(savedData.citizens);
                 if (savedData.requests) setRequests(savedData.requests);
                 if (savedData.templateConfig) setTemplateConfig(savedData.templateConfig);
-                if (savedData.fbConfig && !fbDb) {
-                  initFirebaseConnection(savedData.fbConfig);
+                if (savedData.fbConfig) {
+                  setSavedFbConfig(savedData.fbConfig);
+                  try {
+                    localStorage.setItem('sedjati_fb_config_once', JSON.stringify(savedData.fbConfig));
+                  } catch (e) {}
+                  initFirebaseConnection(savedData.fbConfig, false);
                 }
-                setTimeout(() => { isRemoteUpdateRef.current = false; }, 150);
               }
-              isInitialLoadedRef.current = true;
             })
-            .withFailureHandler(() => {
-              isInitialLoadedRef.current = true;
+            .withFailureHandler((err) => {
+              console.error('Gagal memuat data GAS:', err);
             })
             .getAppData();
-        } else {
-          isInitialLoadedRef.current = true;
         }
       }, []);
 
-      // Helper Simpan Seluruh Snapshot ke Backend Google Apps Script
-      const persistToGasBackend = (nextSnapshot) => {
+      // Helper Simpan Seluruh Snapshot ke Backend Google Apps Script & LocalStorage
+      const persistAllStorage = (partialUpdates = {}) => {
+        const snapshot = {
+          ...latestStateRef.current,
+          ...partialUpdates
+        };
+        latestStateRef.current = snapshot;
+
+        try {
+          localStorage.setItem('sedjati_rojopolo_backup', JSON.stringify({
+            services: snapshot.services,
+            officials: snapshot.officials,
+            citizens: snapshot.citizens,
+            requests: snapshot.requests,
+            templateConfig: snapshot.templateConfig
+          }));
+        } catch (e) {}
+
         if (window.google && window.google.script && window.google.script.run) {
           setIsSyncing(true);
           window.google.script.run
-            .withSuccessHandler(() => setIsSyncing(false))
+            .withSuccessHandler((res) => {
+              setIsSyncing(false);
+              if (res && !res.success) {
+                setSyncErrorMsg(res.error || 'Gagal menyimpan ke server');
+              } else {
+                setSyncErrorMsg('');
+              }
+            })
             .withFailureHandler((err) => {
               setIsSyncing(false);
-              console.error('GAS Save Error:', err);
+              setSyncErrorMsg(err.message || 'Koneksi server terputus');
             })
-            .saveAppData(JSON.stringify(nextSnapshot));
+            .saveAppData(JSON.stringify(snapshot));
         }
       };
 
       // ============================================================================
-      // INISIALISASI FIREBASE & AUTENTIKASI (RULE 3: AUTH BEFORE QUERIES)
+      // INISIALISASI FIREBASE & AUTENTIKASI (CUKUP 1 KALI SETTING)
       // ============================================================================
-      const initFirebaseConnection = async (overrideConfigObj = null) => {
+      const initFirebaseConnection = async (overrideConfigObj = null, shouldPersistConfig = false) => {
         try {
           if (!window.FirebaseSDK) return;
           const {
@@ -334,7 +397,7 @@
             getFirestore
           } = window.FirebaseSDK;
 
-          let configObj = overrideConfigObj;
+          let configObj = overrideConfigObj || savedFbConfig;
           if (!configObj && typeof __firebase_config !== 'undefined' && __firebase_config) {
             configObj = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
           }
@@ -347,7 +410,6 @@
           const currentAppId = typeof __app_id !== 'undefined' && __app_id ? __app_id : 'sedjati-rojopolo-app';
           setFbAppId(currentAppId);
 
-          // Bersihkan app lama jika re-init dengan config manual
           const existingApps = getApps();
           for (const existing of existingApps) {
             await deleteApp(existing);
@@ -357,9 +419,8 @@
           const auth = getAuth(app);
           const db = getFirestore(app);
 
-          // RULE 3: Autentikasi terlebih dahulu sebelum operasi Firestore apa pun
           let userCred;
-          if (!overrideConfigObj && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          if (!overrideConfigObj && !savedFbConfig && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
             userCred = await signInWithCustomToken(auth, __initial_auth_token);
           } else {
             userCred = await signInAnonymously(auth);
@@ -368,44 +429,41 @@
           setFbDb(db);
           setFbUser(userCred.user);
           setFbStatus('CONNECTED');
+          setSyncErrorMsg('');
 
-          if (overrideConfigObj) {
-            persistToGasBackend({
-              services,
-              officials,
-              citizens,
-              requests,
-              templateConfig,
-              fbConfig: overrideConfigObj
-            });
+          if (shouldPersistConfig) {
+            setSavedFbConfig(configObj);
+            try {
+              localStorage.setItem('sedjati_fb_config_once', JSON.stringify(configObj));
+            } catch (e) {}
+            persistAllStorage({ fbConfig: configObj });
           }
         } catch (err) {
           console.error('Firebase Init Error:', err);
           setFbStatus('ERROR');
+          setSyncErrorMsg(err.message || 'Gagal autentikasi Firebase (Pastikan Anonymous Auth aktif di Firebase Console)');
         }
       };
 
       useEffect(() => {
         if (window.FirebaseSDK) {
-          initFirebaseConnection();
+          initFirebaseConnection(savedFbConfig, false);
         } else {
-          const handler = () => initFirebaseConnection();
+          const handler = () => initFirebaseConnection(savedFbConfig, false);
           window.addEventListener('firebase-sdk-ready', handler);
           return () => window.removeEventListener('firebase-sdk-ready', handler);
         }
       }, []);
 
       // ============================================================================
-      // REAL-TIME LISTENER FIRESTORE (RULE 1 & RULE 2)
+      // REAL-TIME LISTENER FIRESTORE
       // ============================================================================
       useEffect(() => {
         if (!fbDb || !fbUser || !window.FirebaseSDK) return;
         const { collection, onSnapshot, doc, setDoc } = window.FirebaseSDK;
 
-        // RULE 1: Jalur koleksi publik resmi /artifacts/{appId}/public/data/{collectionName}
         const colRef = collection(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db');
 
-        // RULE 2: Query sederhana tanpa orderBy/where ganda, sertakan error callback
         const unsubscribe = onSnapshot(
           colRef,
           (snapshot) => {
@@ -415,49 +473,54 @@
             });
 
             if (Object.keys(docsMap).length === 0) {
-              // Inisialisasi data awal desa ke Firestore jika database masih kosong
+              // Jika Firestore masih kosong, unggah data yang sedang aktif saat ini
               const seedData = async () => {
                 try {
-                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'services'), { items: INITIAL_SERVICES });
-                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'officials'), { items: INITIAL_OFFICIALS });
-                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'citizens'), { items: INITIAL_CITIZENS });
-                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'requests'), { items: INITIAL_REQUESTS });
-                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'template'), { config: DEFAULT_TEMPLATE_CONFIG });
-                  isInitialLoadedRef.current = true;
+                  const cur = latestStateRef.current;
+                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'services'), { items: cur.services });
+                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'officials'), { items: cur.officials });
+                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'citizens'), { items: cur.citizens });
+                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'requests'), { items: cur.requests });
+                  await setDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', 'template'), { config: cur.templateConfig });
                 } catch (e) {
                   console.error('Seed Firestore error:', e);
+                  setSyncErrorMsg('Izin tulis Firestore ditolak! Pastikan Firestore Rules mengizinkan akses baca/tulis.');
                 }
               };
               seedData();
             } else {
-              isRemoteUpdateRef.current = true;
               if (docsMap.services?.items) setServices(docsMap.services.items);
               if (docsMap.officials?.items) setOfficials(docsMap.officials.items);
               if (docsMap.citizens?.items) setCitizens(docsMap.citizens.items);
               if (docsMap.requests?.items) setRequests(docsMap.requests.items);
               if (docsMap.template?.config) setTemplateConfig(docsMap.template.config);
-              isInitialLoadedRef.current = true;
-              setTimeout(() => { isRemoteUpdateRef.current = false; }, 150);
             }
           },
           (error) => {
             console.error('Firestore onSnapshot error:', error);
             setFbStatus('ERROR');
+            setSyncErrorMsg(error.message || 'Gagal sinkronisasi Firestore');
           }
         );
 
         return () => unsubscribe();
       }, [fbDb, fbUser, fbAppId]);
 
-      // Fungsi Helper Simpan ke Firestore
+      // Fungsi Helper Simpan ke Firestore dengan notifikasi error jika Rules/Kuota bermasalah
       const syncCollectionToFirestore = async (docKey, payloadObj) => {
         if (!fbDb || !fbUser || !window.FirebaseSDK) return;
         try {
+          setIsSyncing(true);
           const { doc, setDoc } = window.FirebaseSDK;
           const docRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'sedjati_rojopolo_db', docKey);
           await setDoc(docRef, { ...payloadObj, updatedAt: new Date().toISOString() });
+          setIsSyncing(false);
+          setSyncErrorMsg('');
         } catch (err) {
+          setIsSyncing(false);
           console.error(`Firestore sync error (${docKey}):`, err);
+          setSyncErrorMsg(err.message || 'Gagal menyimpan ke Firebase');
+          showToast('Peringatan Firebase: ' + (err.message || 'Periksa Firestore Rules Anda'), 'error');
         }
       };
 
@@ -465,48 +528,46 @@
       const updateServices = (newList) => {
         setServices(newList);
         syncCollectionToFirestore('services', { items: newList });
-        persistToGasBackend({ services: newList, officials, citizens, requests, templateConfig });
+        persistAllStorage({ services: newList });
       };
       const updateOfficials = (newList) => {
         setOfficials(newList);
         syncCollectionToFirestore('officials', { items: newList });
-        persistToGasBackend({ services, officials: newList, citizens, requests, templateConfig });
+        persistAllStorage({ officials: newList });
       };
       const updateCitizens = (newList) => {
         setCitizens(newList);
         syncCollectionToFirestore('citizens', { items: newList });
-        persistToGasBackend({ services, officials, citizens: newList, requests, templateConfig });
+        persistAllStorage({ citizens: newList });
       };
       const updateRequests = (newList) => {
         setRequests(newList);
         syncCollectionToFirestore('requests', { items: newList });
-        persistToGasBackend({ services, officials, citizens, requests: newList, templateConfig });
+        persistAllStorage({ requests: newList });
       };
       const updateTemplateConfig = (newCfg) => {
         setTemplateConfig(newCfg);
         syncCollectionToFirestore('template', { config: newCfg });
-        persistToGasBackend({ services, officials, citizens, requests, templateConfig: newCfg });
+        persistAllStorage({ templateConfig: newCfg });
       };
 
-      // Handler Koneksi Firebase Manual (Jika dibuka di Google Apps Script / luar environment)
+      // Handler Koneksi Firebase Manual (Cukup 1 kali & otomatis tersimpan permanen)
       const handleConnectManualFirebase = (e) => {
         e.preventDefault();
         try {
           let cleaned = customFbConfigText.trim();
-          // Bersihkan jika user menyalin "const firebaseConfig = { ... };"
           if (cleaned.includes('=')) {
             cleaned = cleaned.substring(cleaned.indexOf('=') + 1).replace(/;$/, '').trim();
           }
-          // Konversi object literal JS ke JSON valid jika key tidak memakai tanda kutip
           const jsonified = cleaned.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":').replace(/'/g, '"');
           const parsed = JSON.parse(jsonified);
           if (!parsed.apiKey || !parsed.projectId) {
             showToast('Format firebaseConfig tidak valid! Pastikan berisi apiKey & projectId.', 'error');
             return;
           }
-          initFirebaseConnection(parsed);
+          initFirebaseConnection(parsed, true);
           setShowFbSetupModal(false);
-          showToast('Berhasil menghubungkan ke proyek Firebase Anda!');
+          showToast('Firebase terhubung & disimpan permanen! Tidak perlu setting ulang.');
         } catch (err) {
           showToast('Gagal membaca konfigurasi Firebase. Pastikan format JSON/Object benar.', 'error');
         }
@@ -1085,24 +1146,33 @@
       // ============================================================================
       const FirebaseStatusBadge = () => (
         <button
-          onClick={() => setShowFbSetupModal(true)}
+          onClick={() => {
+            if (savedFbConfig && !customFbConfigText) {
+              setCustomFbConfigText(JSON.stringify(savedFbConfig, null, 2));
+            }
+            setShowFbSetupModal(true);
+          }}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
-            fbStatus === 'CONNECTED'
+            syncErrorMsg
+              ? 'bg-rose-500/20 border-rose-400/40 text-rose-100 hover:bg-rose-500/30'
+              : fbStatus === 'CONNECTED'
               ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
               : fbStatus === 'CONNECTING'
               ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
               : 'bg-sky-500/20 border-sky-400/40 text-sky-100 hover:bg-sky-500/30'
           }`}
-          title="Klik untuk melihat atau mengatur koneksi Firebase Cloud"
+          title="Klik untuk melihat status penyimpanan & konfigurasi Firebase"
         >
-          <span className={`w-2 h-2 rounded-full ${fbStatus === 'CONNECTED' ? 'bg-emerald-400 animate-pulse' : fbStatus === 'CONNECTING' ? 'bg-amber-400 animate-ping' : 'bg-sky-300'}`} />
+          <span className={`w-2 h-2 rounded-full ${syncErrorMsg ? 'bg-rose-400' : fbStatus === 'CONNECTED' ? 'bg-emerald-400 animate-pulse' : fbStatus === 'CONNECTING' ? 'bg-amber-400 animate-ping' : 'bg-sky-300'}`} />
           {isSyncing
-            ? 'Menyimpan Data...'
+            ? 'Menyimpan Perubahan...'
+            : syncErrorMsg
+            ? 'Cek Izin Firebase (Klik)'
             : fbStatus === 'CONNECTED'
-            ? 'Firebase Cloud Aktif'
+            ? 'Firebase Tersimpan Permanen'
             : fbStatus === 'CONNECTING'
             ? 'Menghubungkan Cloud...'
-            : 'Database Tersimpan (Klik Setup Firebase)'}
+            : 'Database Server Aktif (Setup Firebase)'}
         </button>
       );
 
@@ -1246,18 +1316,25 @@
                 <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
-                      <Icon name="database" className="w-5 h-5 text-blue-600" /> Pengaturan Firebase Cloud Database
+                      <Icon name="database" className="w-5 h-5 text-blue-600" /> Pengaturan Firebase (Cukup 1 Kali)
                     </h3>
                     <button onClick={() => setShowFbSetupModal(false)} className="p-1.5 hover:bg-slate-100 rounded-lg">
                       <Icon name="x" className="w-5 h-5" />
                     </button>
                   </div>
-                  <div className={`p-3.5 rounded-2xl text-xs ${fbStatus === 'CONNECTED' ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-amber-50 text-amber-900 border border-amber-200'}`}>
-                    <strong>Status Koneksi:</strong> {fbStatus === 'CONNECTED' ? `Terhubung ke Cloud Firestore (App ID: ${fbAppId})` : 'Belum terhubung ke proyek Firebase eksternal.'}
+                  <div className={`p-3.5 rounded-2xl text-xs space-y-1 ${fbStatus === 'CONNECTED' && !syncErrorMsg ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-amber-50 text-amber-900 border border-amber-200'}`}>
+                    <p><strong>Status Koneksi:</strong> {fbStatus === 'CONNECTED' ? `Terhubung & Tersimpan Permanen (${savedFbConfig?.projectId || fbAppId})` : 'Belum terhubung ke Firebase.'}</p>
+                    {syncErrorMsg && <p className="text-rose-700 font-bold">Catatan: {syncErrorMsg}</p>}
+                  </div>
+                  <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-[11px] text-blue-900 space-y-1">
+                    <p className="font-bold">Agar Firebase dapat menyimpan data tanpa ditolak:</p>
+                    <p>1. Di Firebase Console → <strong>Authentication → Sign-in method</strong>, aktifkan <strong>Anonymous</strong>.</p>
+                    <p>2. Di <strong>Firestore Database → Rules</strong>, pastikan mengizinkan baca/tulis (`allow read, write: if request.auth != null;`).</p>
+                    <p>3. Konfigurasi ini otomatis disimpan ke server sehingga tidak perlu diisi berulang kali.</p>
                   </div>
                   <form onSubmit={handleConnectManualFirebase} className="space-y-3">
                     <label className="block text-xs font-bold text-slate-700">
-                      Tempel Konfigurasi Firebase (`firebaseConfig`) dari Firebase Console Anda (Opsional jika menjalankan di Google Apps Script / Hosting mandiri):
+                      Konfigurasi `firebaseConfig`:
                     </label>
                     <textarea
                       rows={5}
@@ -1269,7 +1346,7 @@
                     <div className="flex justify-end gap-2 pt-1">
                       <button type="button" onClick={() => setShowFbSetupModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">Tutup</button>
                       <button type="submit" className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
-                        Hubungkan Firebase
+                        Simpan Permanen & Hubungkan
                       </button>
                     </div>
                   </form>
